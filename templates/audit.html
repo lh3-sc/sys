@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>操作日志 - 基于多模态信息交互的煤矿文档资料智能管理系统</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="/static/base.css" />
+  <style>
+    table{width:100%;border-collapse:collapse}
+    th,td{border:1px solid var(--border);padding:8px}
+    th{background:#f8fafc}
+  </style>
+</head>
+<body>
+  <div id="app" class="layout">
+    {% include '_layout_header_nav.html' %}
+    {% raw %}
+    <main class="content">
+      <div class="card">
+        <div style="display:flex;gap:8px;margin-bottom:10px">
+          <input v-model="filters.user" placeholder="用户" class="btn" />
+          <input v-model="filters.action" placeholder="动作 upload/download/delete/rename" class="btn" />
+          <input v-model="filters.date" placeholder="日期 YYYY-MM" class="btn" />
+          <button class="btn btn-primary" @click="search">查询</button>
+        </div>
+        <table>
+          <thead><tr><th>时间</th><th>用户</th><th>动作</th><th>目标类型</th><th>目标路径</th><th>详情</th></tr></thead>
+          <tbody>
+            <tr v-for="log in logs" :key="log.id">
+              <td>{{log.created_at}}</td><td>{{log.user}}</td><td>{{log.action}}</td><td>{{log.target_type}}</td><td>{{log.target_path}}</td><td>{{log.detail||'-'}}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+    {% endraw %}
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data(){ return { user:(localStorage.getItem('sysUser')? JSON.parse(localStorage.getItem('sysUser')): null), filters:{user:'',action:'',date:''}, logs:[{id:1,created_at:'2025-11-07 10:01',user:'admin',action:'upload',target_type:'file',target_path:'/path/a.pdf',detail:''},{id:2,created_at:'2025-11-07 10:05',user:'m_wobei',action:'download',target_type:'file',target_path:'/path/b.docx',detail:''}] } },
+      methods:{ roleLabel(r){ return r==='admin'?'系统管理员':(r==='mine_admin'?'矿区管理员':(r==='check_admin'?'检查管理员':'普通上传员')) }, logout(){ localStorage.removeItem('sysUser'); location.href='/login'; }, search(){ /* TODO: 接 /api/audit */ } }
+    }).mount('#app');
+  </script>
+</body>
+</html>

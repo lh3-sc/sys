@@ -1,0 +1,1493 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>角色与用户 - 煤矿文档资料管理系统</title>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js" onerror="(function(){var s=document.createElement('script');s.src='https://unpkg.com/vue@3/dist/vue.global.prod.js';document.head.appendChild(s);})();"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="/static/base.css" />
+  <link rel="stylesheet" href="/static/roles.css" />
+</head>
+<body>
+  <div id="app" class="layout">
+    {% include '_layout_header_nav.html' %}
+    <main class="content roles-page">
+      {% raw %}
+      <!-- Tabs -->
+      <div class="tabs">
+        <button class="tab-btn" :class="{active: activeTab==='users'}" @click="activeTab='users'">
+          <i class="fas fa-users"></i> 用户管理
+        </button>
+        <button class="tab-btn" :class="{active: activeTab==='roles'}" @click="activeTab='roles'">
+          <i class="fas fa-user-shield"></i> 角色概览
+        </button>
+      </div>
+
+      <!-- Users Tab -->
+      <div class="card" v-show="activeTab==='users'">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="input-wrap search-wrap">
+              <i class="fas fa-magnifying-glass"></i>
+              <input v-model="query.username" class="input search-input" placeholder="输入用户名搜索..." />
+            </div>
+            <select v-model="query.role" class="input role-select">
+              <option value="">全部角色</option>
+              <option value="uploader">普通上传员</option>
+              <option value="check_admin">检查管理员</option>
+              <option value="mine_admin">矿区管理员</option>
+              <option v-if="user && user.role==='admin'" value="admin">系统管理员</option>
+            </select>
+            <select v-model="query.mine" class="input mine-select">
+              <option value="">全部矿区</option>
+              <option v-for="m in knownMines" :key="m" :value="m">{{m}}</option>
+            </select>
+          </div>
+          <div class="toolbar-right">
+            <button v-if="canCreateCheck" class="create-btn" @click="openCreateCheck" style="margin-right: 8px;">
+              <i class="fas fa-clipboard-list"></i> 
+              <span>创建检查</span>
+            </button>
+            <button v-if="canCreate" class="create-btn" @click="openCreate">
+              <i class="fas fa-user-plus"></i> 
+              <span>创建用户</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th><div class="cell">用户名</div></th>
+                <th><div class="cell">角色</div></th>
+                <th><div class="cell">矿区权限</div></th>
+                <th><div class="cell" style="cursor:pointer; color:#2563eb;" @click="openChecksOverview">检查项授权</div></th>
+                <th><div class="cell">权限数量</div></th>
+                <th><div class="cell">操作</div></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="u in paginatedUsers" :key="u.id">
+                <td>
+                  <div class="cell">
+                    <i class="fas fa-user"></i>
+                    <span v-text="u.username"></span>
+                  </div>
+                </td>
+                <td>
+                  <div class="cell">
+                    <span class="role-badge" :class="getRoleBadgeClass(u.role)" v-text="roleLabel(u.role)"></span>
+                  </div>
+                </td>
+                <td>
+                  <div class="cell">
+                    <button class="btn-link" @click="showUserMines(u)" :disabled="!u.mines || u.mines.length===0">
+                      <i class="fas fa-map-marker-alt"></i>
+                      <span v-text="((u.mines||[]).length || 0) + ' 个矿区'"></span>
+                    </button>
+                    <span v-if="!u.mines || u.mines.length===0" class="text-muted">无</span>
+                  </div>
+                </td>
+                <td>
+                  <div class="cell">
+                    <button class="btn-link" @click.stop="showUserChecks(u)">
+                      <i class="fas fa-clipboard-check"></i>
+                      <span v-text="(u.check_count||0) + ' 个检查项'"></span>
+                    </button>
+                  </div>
+                </td>
+                <td>
+                  <div class="cell">
+                    <button class="btn-link" @click="showUserPermissions(u)">
+                      <i class="fas fa-shield-halved"></i>
+                      <span v-text="(u._permissions||[]).length + ' 个权限'"></span>
+                    </button>
+                  </div>
+                </td>
+                <td>
+                  <div class="cell actions">
+                    <button class="btn btn-sm btn-primary" @click="openEdit(u)" :disabled="!canEdit(u)">
+                      <i class="fas fa-edit"></i>
+                      <span>编辑</span>
+                    </button>
+                    <button class="btn btn-sm btn-danger" @click="remove(u)" :disabled="!canDelete(u)">
+                      <i class="fas fa-trash"></i>
+                      <span>删除</span>
+                    </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="pagination">
+          <div class="pagination-nav">
+            <button class="pagination-button" 
+                    @click="currentPage = 1" 
+                    :disabled="currentPage === 1">
+              <i class="fas fa-angles-left"></i>
+            </button>
+            <button class="pagination-button" 
+                    @click="currentPage--" 
+                    :disabled="currentPage === 1">
+              <i class="fas fa-angle-left"></i>
+            </button>
+            <span class="pagination-info page-info">{{currentPage}} / {{totalPages}}</span>
+            <button class="pagination-button" 
+                    @click="currentPage++" 
+                    :disabled="currentPage === totalPages">
+              <i class="fas fa-angle-right"></i>
+            </button>
+            <button class="pagination-button" 
+                    @click="currentPage = totalPages" 
+                    :disabled="currentPage === totalPages">
+              <i class="fas fa-angles-right"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <!-- User Checks Dialog -->
+      <div class="modal-backdrop" v-if="checkDialog && checkDialog.visible" @click.self="closeCheckDialog">
+        <div class="modal">
+          <div class="modal-header info">
+            <i class="fas fa-clipboard-check"></i>
+            <div class="modal-title">检查项授权</div>
+            <button class="btn" style="margin-left:auto" @click="closeCheckDialog"><i class="fas fa-xmark"></i></button>
+          </div>
+          <div class="modal-body">
+            <div class="tags">
+              <template v-if="checkDialog && checkDialog.items && checkDialog.items.length">
+                <span class="tag" v-for="it in checkDialog.items" :key="it.id">
+                  {{ (it.mine_name||'-') + ' / ' + (it.category||'-') + ' / ' + (it.check_name||'-') }}
+                </span>
+              </template>
+              <span v-else class="text-muted">无检查项授权</span>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn" @click="closeCheckDialog">关闭</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Checks Overview Dialog -->
+      <div class="modal-backdrop" v-if="checksOverview && checksOverview.visible" @click.self="closeChecksOverview">
+        <div class="modal">
+          <div class="modal-header info">
+            <i class="fas fa-clipboard-list"></i>
+            <div class="modal-title">检查项授权概览（当前页）</div>
+          </div>
+          <div class="modal-body">
+            <div v-if="(checksOverview.items||[]).length>0">
+              <div class="overview-row" v-for="it in checksOverview.items" :key="it.user.id" style="display:flex; justify-content:space-between; align-items:center; padding:6px 0;">
+                <div>
+                  <i class="fas fa-user"></i>
+                  <span style="margin-left:6px;" v-text="it.user.username"></span>
+                  <span class="role-badge" :class="getRoleBadgeClass(it.user.role)" style="margin-left:8px;" v-text="roleLabel(it.user.role)"></span>
+                </div>
+                <div>
+                  <button class="btn-link" @click="showUserChecks(it.user)">
+                    <i class="fas fa-clipboard-check"></i>
+                    <span v-text="(it.count||0)+' 个检查项'"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div v-else class="text-muted">暂无数据</div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn" @click="closeChecksOverview">关闭</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Roles Tab -->
+      <div class="card" v-show="activeTab==='roles'">
+        <div class="roles-grid">
+          <div class="role-card" v-for="r in rolesList" :key="r.name">
+            <div class="role-card-header">
+              <div class="role-badge" :class="getRoleBadgeClass(r.name)">
+                <i class="fas" :class="getRoleIcon(r.name)"></i>
+                <span v-text="roleLabel(r.name)"></span>
+              </div>
+              <div class="role-count" v-text="r.count + ' 个用户'"></div>
+            </div>
+            <div class="role-card-body">
+              <div class="perm-count">
+                <i class="fas fa-shield-halved"></i>
+                <span v-text="(r.permissions||[]).length + ' 个权限'"></span>
+              </div>
+              <div class="perm-list">
+                <div class="perm-category" v-for="cat in groupPermissionsByCategory(r.permissions)" :key="cat.category">
+                  <div class="perm-category-name" v-text="translateCategory(cat.category)"></div>
+                  <div class="perm-item" v-for="p in cat.permissions" :key="p.code">
+                    <i class="fas fa-check-circle text-success"></i>
+                    <span v-text="translatePermission(p.display_name || p.name)"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      {% endraw %}
+    </main>
+    <!-- Modal (inside app root so Vue can render) -->
+    <div class="modal-backdrop" v-if="modal && modal.visible" @click.self="closeModal">
+      <div class="modal simple-modal">
+        <div class="modal-header" :class="modal.type || 'info'">
+          <i v-if="modal.type==='success'" class="fas fa-check-circle"></i>
+          <i v-else-if="modal.type==='error'" class="fas fa-circle-exclamation"></i>
+          <i v-else class="fas fa-info-circle"></i>
+          <div class="modal-title" v-text="modal.title"></div>
+        </div>
+        <div class="modal-body" v-text="modal.text"></div>
+        <div class="modal-footer">
+          <template v-if="modal.confirm">
+            <button class="btn" @click="closeModal">取消</button>
+            <button class="btn btn-primary" @click="confirmOk">确认</button>
+          </template>
+          <template v-else>
+            <button class="btn" @click="closeModal">我知道了</button>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- User Permissions Dialog -->
+    <div class="modal-backdrop" v-if="permDialog && permDialog.visible" @click.self="closePermDialog">
+      <div class="modal modal-lg">
+        <div class="modal-header info">
+          <i class="fas fa-shield-halved"></i>
+          <div class="modal-title" v-text="'用户权限 - ' + (permDialog.user ? permDialog.user.username : '')"></div>
+        </div>
+        <div class="modal-body">
+          <div class="role-info">
+            <span class="role-badge" :class="getRoleBadgeClass(permDialog.user ? permDialog.user.role : '')" v-text="roleLabel(permDialog.user ? permDialog.user.role : '')"></span>
+            <span class="perm-count" v-text="(permDialog.permissions ? permDialog.permissions.length : 0) + ' 个权限'"></span>
+          </div>
+          <div class="perm-categories">
+            <div class="perm-category" v-for="cat in groupPermissionsByCategory(permDialog.permissions||[])" :key="cat.category">
+              <div class="perm-category-header">
+                <i class="fas fa-folder-open"></i>
+                <span v-text="translateCategory(cat.category)"></span>
+                <span class="count" v-text="'(' + cat.permissions.length + ')'"></span>
+              </div>
+              <div class="perm-grid">
+                <div class="perm-item" v-for="p in cat.permissions" :key="p.code">
+                  <i class="fas fa-check-circle text-success"></i>
+                  <div class="perm-details">
+                    <div class="perm-name" v-text="translatePermission(p.display_name || p.name)"></div>
+                    <div class="perm-desc" v-text="p.description"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" @click="closePermDialog">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- User Mines Dialog -->
+    <div class="modal-backdrop" v-if="mineDialog && mineDialog.visible" @click.self="closeMineDialog">
+      <div class="modal">
+        <div class="modal-header info">
+          <i class="fas fa-map-location-dot"></i>
+          <div class="modal-title" v-text="'用户矿区 - ' + (mineDialog.user ? mineDialog.user.username : '')"></div>
+        </div>
+        <div class="modal-body">
+          <div class="tags">
+            <span class="tag" v-for="m in (mineDialog.mines||[])" :key="m" v-text="m"></span>
+            <span v-if="!mineDialog.mines || mineDialog.mines.length===0" class="text-muted">无矿区权限</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" @click="closeMineDialog">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit User Dialog -->
+    <div class="modal-backdrop" v-if="editDialog && editDialog.visible" @click.self="closeEdit">
+      <div class="modal">
+        <div class="modal-header info">
+          <i class="fas fa-user-edit"></i>
+          <div class="modal-title">编辑用户</div>
+        </div>
+        <div class="modal-body">
+          <div class="form-col">
+            <div class="field">
+              <label>用户名</label>
+              <input v-model="editForm.username" class="input" disabled />
+            </div>
+            <!-- 移除修改密码功能 -->
+            <div class="field">
+              <label>角色</label>
+              <select v-model="editForm.role" class="input" :disabled="!canChangeRole(editDialog.user)">
+                <option value="uploader">普通上传员</option>
+                <option value="check_admin">检查管理员</option>
+                <option v-if="user && user.role==='admin'" value="mine_admin">矿区管理员</option>
+                <option v-if="user && user.role==='admin'" value="admin">系统管理员</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>矿区（点击选择）</label>
+              <div class="tags">
+                <span class="tag" 
+                      :class="{active: editForm.selectedMines.indexOf(m)!==-1, disabled: isEditTagDisabled(m)}" 
+                      v-for="m in knownMines" 
+                      :key="m" 
+                      @click="toggleEditMine(m)" 
+                      v-text="m"></span>
+              </div>
+            </div>
+            <div class="field">
+              <label>检查授权（点击选择）</label>
+              <div class="tags">
+                <span class="tag"
+                      :class="{active: isCheckSelected(it), disabled: !canToggleCheck(it)}"
+                      v-for="it in availableChecks" :key="it.mine_name+'|'+it.category+'|'+it.name"
+                      @click="toggleCheck(it)"
+                      v-text="(it.mine_name||'-') + ' / ' + (it.category||'-') + ' / ' + (it.name||'-')"></span>
+              </div>
+              <div class="text-muted" style="margin-top:6px;">
+                <span>可授权检查总数：</span><span v-text="totalChecksForEditedUser()"></span>
+                <span style="margin-left:12px;">已选择授权数：</span><span v-text="selectedCheckCount()"></span>
+                <span v-if="editDialog && editDialog.user && editDialog.user.role==='admin'" style="margin-left:12px;">（系统管理员默认拥有全部检查权限）</span>
+                <span v-else-if="editDialog && editDialog.user && editDialog.user.role==='mine_admin'" style="margin-left:12px;">（矿区管理员默认拥有所属矿区下全部检查权限）</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" @click="closeEdit">取消</button>
+          <button class="btn btn-primary" @click="saveEdit">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Create User Dialog -->
+    {% raw %}
+    <div class="modal-backdrop" v-if="create && create.visible" @click.self="closeCreate">
+      <div class="modal">
+        <div class="modal-header info"><i class="fas faA-user-plus"></i><div class="modal-title">创建用户</div></div>
+        <div class="modal-body">
+          <div class="form-col">
+            <div class="field">
+              <label>用户名</label>
+              <input v-model="form.username" class="input" placeholder="请输入用户名" />
+            </div>
+            <div class="field">
+              <label>密码</label>
+              <div class="input-wrap">
+                <input v-model="form.password" :type="showCreatePwd?'text':'password'" placeholder="请输入密码" />
+                <div class="icon" @click="showCreatePwd=!showCreatePwd"><i :class="showCreatePwd?'fas fa-eye-slash':'fas fa-eye'"></i></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>角色</label>
+              <select v-model="form.role" class="input" @change="onRoleChange">
+                <option value="uploader">普通上传员</option>
+                <option value="check_admin">检查管理员</option>
+                <option value="mine_admin">矿区管理员</option>
+                <option v-if="user && user.role==='admin'" value="admin">系统管理员</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>矿区（点击选择）</label>
+              <div class="tags">
+                <span class="tag" :class="{active: form.selectedMines.indexOf(m)!==-1, disabled: isFormTagDisabled(m)}" v-for="m in knownMines" :key="m" @click="toggleFormMine(m)" v-text="m"></span>
+              </div>
+            </div>
+              <div class="field" v-if="form.role==='check_admin' || form.role==='uploader'">
+                <label>检查类型（点击选择）</label>
+                <div class="tags">
+                  <span class="tag" 
+                        v-for="cat in knownCategories" 
+                        :key="cat"
+                        :class="{active: form.selectedCategories && form.selectedCategories.indexOf(cat)!==-1}" 
+                        @click="toggleFormCategory(cat)">{{cat}}</span>
+                </div>
+                <div class="text-muted" style="margin-top:6px;">
+                  <i class="fas fa-info-circle"></i> 选择后将筛选对应类型的检查项（从数据库动态加载）
+                </div>
+              </div>
+            <div class="field" v-if="form.role==='check_admin' || form.role==='uploader'">
+              <label>
+                <i class="fas fa-clipboard-check"></i> 检查授权
+                <span style="color: var(--muted); font-size: 0.813rem; margin-left: 8px;">
+                  (先选择矿区，再点击检查项进行授权)
+                </span>
+              </label>
+              
+              <!-- 已选择的检查项统计 -->
+              <div v-if="form.selectedMines && form.selectedMines.length>0" 
+                   style="margin-bottom: 12px; padding: 12px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border);">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <span style="color: var(--text); font-weight: 500;">
+                    <i class="fas fa-filter"></i> 
+                    已选矿区: <span v-text="form.selectedMines.join(', ')"></span>
+                  </span>
+                  <span style="color: var(--primary); font-weight: 600;">
+                    已选: {{form.selectedChecks ? form.selectedChecks.length : 0}} / {{filteredChecksForCreate.length}}
+                  </span>
+                </div>
+              </div>
+              
+              <!-- 检查项列表 -->
+              <div class="tags" v-if="filteredChecksForCreate && filteredChecksForCreate.length>0" 
+                   style="max-height: 300px; overflow-y: auto; padding: 8px; border: 1px solid var(--border); border-radius: 8px;">
+                <span class="tag"
+                      :class="{active: isCreateCheckSelected(it), disabled: !canToggleCreateCheck(it)}"
+                      v-for="it in filteredChecksForCreate" 
+                      :key="it.mine_name+'|'+it.category+'|'+it.name"
+                      @click="toggleCreateCheck(it)"
+                      v-text="'【' + (it.category||'-') + '】 ' + (it.name||'-')"
+                      :title="(it.mine_name||'-') + ' / ' + (it.category||'-') + ' / ' + (it.name||'-')">
+                </span>
+              </div>
+              
+              <!-- 提示信息 -->
+              <div class="text-muted" style="margin-top: 8px; font-size: 0.813rem;">
+                <i class="fas fa-info-circle"></i>
+                <span v-if="!form.selectedMines || form.selectedMines.length===0">
+                  请先在上方"矿区权限"中选择矿区
+                </span>
+                <span v-else-if="filteredChecksForCreate.length===0">
+                  所选矿区暂无可授权的检查项
+                </span>
+                <span v-else>
+                  点击检查项标签进行授权，已选中项将高亮显示
+                </span>
+              </div>
+            </div>
+            <div class="field" v-else-if="form.role==='admin'">
+              <div class="text-muted">
+                <i class="fas fa-info-circle"></i> 系统管理员将自动拥有全部矿区和检查权限
+              </div>
+            </div>
+            <div class="field" v-else-if="form.role==='mine_admin'">
+              <div class="text-muted">
+                <i class="fas fa-info-circle"></i> 矿区管理员将自动拥有所选矿区下的全部检查权限
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" @click="closeCreate">取消</button>
+          <button class="btn btn-primary" @click="createUser">创建</button>
+        </div>
+      </div>
+    </div>
+    {% endraw %}
+
+    <!-- Create Check Dialog -->
+    {% raw %}
+    <div class="modal-backdrop" v-if="createCheckDialog && createCheckDialog.visible" @click.self="closeCreateCheck">
+      <div class="modal">
+        <div class="modal-header info">
+          <i class="fas fa-clipboard-list"></i>
+          <div class="modal-title">创建检查</div>
+        </div>
+        <div class="modal-body">
+          <div class="form-col">
+            <div class="field">
+              <label>矿区</label>
+              <select v-model="checkForm.mine_name" class="input" @change="onCheckMineChange">
+                <option value="">请选择矿区</option>
+                <option v-for="m in allowedMinesForCheck" :key="m" :value="m">{{m}}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>检查类型</label>
+              <select v-model="checkForm.category" class="input">
+                <option value="">请选择类型</option>
+                <option v-for="cat in knownCategories" :key="cat" :value="cat">{{cat}}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>检查名称</label>
+              <input v-model="checkForm.name" class="input" placeholder="请输入检查名称" />
+            </div>
+            <div class="field">
+              <label>描述（可选）</label>
+              <input v-model="checkForm.description" class="input" placeholder="请输入描述" />
+            </div>
+            <div class="field">
+              <label>分配给检查管理员（可选）</label>
+              <div class="tags" v-if="checkAdminsInMine && checkAdminsInMine.length>0">
+                <span class="tag"
+                      :class="{active: isCheckAdminSelected(ca)}"
+                      v-for="ca in checkAdminsInMine" :key="ca.id"
+                      @click="toggleCheckAdmin(ca)"
+                      v-text="ca.username"></span>
+              </div>
+              <div class="text-muted" style="margin-top:6px;" v-if="!checkForm.mine_name">
+                请先选择矿区
+              </div>
+              <div class="text-muted" style="margin-top:6px;" v-else-if="!checkAdminsInMine || checkAdminsInMine.length===0">
+                该矿区暂无检查管理员
+              </div>
+              <div class="text-muted" style="margin-top:6px;" v-else>
+                <span>已选择 {{checkForm.selectedCheckAdmins.length}}/{{checkAdminsInMine.length}} 个检查管理员</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" @click="closeCreateCheck">取消</button>
+          <button class="btn btn-primary" @click="submitCreateCheck">创建</button>
+        </div>
+      </div>
+    </div>
+    {% endraw %}
+  </div>
+  <script>
+    (function(){
+      var createApp = Vue.createApp;
+      var app = createApp({
+        data: function(){
+          var u = null; try{ u = JSON.parse(localStorage.getItem('sysUser')||'null'); }catch(e){}
+            return { 
+              user: u, 
+              users: [], 
+              allPermissions: [],
+              rolePermissions: {},
+              knownMines: [], 
+              defaultMines: [],
+              knownCategories: [],  // 从数据库动态加载的检查类别
+              query:{ username:'', role:'', mine:'' }, 
+                form: { username:'', password:'', role:'uploader', selectedMines:[], selectedCategories:[], selectedChecks:[] }, 
+              editForm: { username:'', role:'uploader', selectedMines:[] },
+              modal:{ visible:false, title:'', text:'', type:'info', confirm:false, onOk:null }, 
+              permDialog: { visible:false, user:null, permissions:[] },
+              mineDialog: { visible:false, user:null, mines:[] },
+              editDialog: { visible:false, user:null },
+              create:{ visible:false }, 
+              showCreatePwd:false,
+              availableChecks: [],
+              availableChecksForCreate: [],
+              assignedChecks: [],
+              _checkToggles: {},
+              selectedChecksFromUI: [],
+              allChecksCache: [],
+              checksByMine: {},
+              checkDialog: { visible:false, user:null, items:[] },
+              checksOverview: { visible:false, items:[] },
+              createCheckDialog: { visible:false },
+              checkForm: { mine_name:'', category:'', name:'', description:'', selectedCheckAdmins:[] },
+              checkAdminsInMine: [],
+            currentPage: 1,
+            pageSize: 10,
+            activeTab: 'users'
+          };
+        },
+        computed: {
+          canCreate: function(){ 
+            return this.user && (this.user.role==='admin' || this.user.role==='mine_admin'); 
+          },
+          canCreateCheck: function(){
+            return this.user && this.user.role==='mine_admin';
+          },
+          allowedMinesForCheck: function(){
+            if(!this.user) return [];
+            if(this.user.role==='admin') return this.knownMines;
+            if(this.user.role==='mine_admin') return this.user.mines || [];
+            return [];
+          },
+          filteredUsers: function(){
+            var list = this.users || [];
+            var qname = (this.query.username||'').trim().toLowerCase();
+            var qrole = this.query.role||'';
+            var qmine = this.query.mine||'';
+            return list.filter(function(u){
+              var okName = !qname || String(u.username||'').toLowerCase().indexOf(qname)!==-1;
+              var okRole = !qrole || u.role===qrole;
+              var mines = u.mines || [];
+              var okMine = !qmine || mines.indexOf(qmine)!==-1;
+              return okName && okRole && okMine;
+            });
+          },
+          totalItems: function() {
+            return this.filteredUsers.length;
+          },
+          totalPages: function() {
+            return Math.max(1, Math.ceil(this.totalItems / this.pageSize));
+          },
+          paginatedUsers: function() {
+            var start = (this.currentPage - 1) * this.pageSize;
+            var end = start + this.pageSize;
+            return this.filteredUsers.slice(start, end);
+          },
+          rolesList: function() {
+            var self = this;
+            var roles = ['admin', 'mine_admin', 'check_admin', 'uploader'];
+            return roles.map(function(r){
+              var count = (self.users||[]).filter(function(u){ return u.role === r; }).length;
+              var permissions = self.rolePermissions[r] || [];
+              return { name: r, count: count, permissions: permissions };
+            });
+          },
+          filteredChecksForCreate: function(){
+            var self = this;
+            var role = this.form.role || 'uploader';
+            var mines = this.form.selectedMines || [];
+              var categories = this.form.selectedCategories || [];
+            
+            if(role === 'admin'){
+                if(categories.length === 0) return this.availableChecksForCreate;
+                return (this.availableChecksForCreate||[]).filter(function(c){
+                  return categories.indexOf(c.category) !== -1;
+                });
+            }
+            
+            if(role === 'mine_admin' || role === 'check_admin' || role === 'uploader'){
+              if(mines.length === 0) return [];
+              return (this.availableChecksForCreate||[]).filter(function(c){
+                  var matchMine = mines.indexOf(c.mine_name) !== -1;
+                  var matchCategory = categories.length === 0 || categories.indexOf(c.category) !== -1;
+                  return matchMine && matchCategory;
+              });
+            }
+            
+            return [];
+          }
+        },
+        methods: {
+          translatePermission: function(name) {
+            var map = {
+              'Upload File': '上传文件', 'Download File': '下载文件', 'Delete File': '删除文件', 
+              'List Files': '列出文件', 'View File': '查看文件',
+              'Create Folder': '新建文件夹', 'Delete Folder': '删除文件夹', 
+              'List Folders': '列出文件夹', 'Rename Folder': '重命名文件夹',
+              'User Create': '创建用户', 'User Delete': '删除用户', 'User Update': '更新用户', 
+              'User List': '用户列表', 'User View': '查看用户',
+              'Assign Role': '分配角色', 'Revoke Role': '撤销角色', 
+              'List Roles': '列出角色', 'View Role': '查看角色',
+              'System Config': '系统配置', 'System Logs': '系统日志', 'System Monitor': '系统监控', 
+              'System Backup': '系统备份', 'System Restore': '系统恢复',
+              'Checklist Create': '创建检查项目', 'Checklist Update': '更新检查项目', 
+              'Checklist Delete': '删除检查项目', 'Checklist View': '查看检查项目', 
+              'Checklist Export': '导出检查项目'
+            };
+            return map[name] || name;
+          },
+          translateCategory: function(cat) {
+            var map = {
+              'file': '文件', 'folder': '文件夹', 'user': '用户管理', 
+              'system': '系统', 'checklist': '检查清单'
+            };
+            return map[cat] || cat;
+          },
+          roleLabel: function(r){ 
+            if(r==='admin') return '系统管理员';
+            if(r==='mine_admin') return '矿区管理员';
+            if(r==='check_admin') return '检查管理员';
+            return '普通上传员';
+          },
+          getRoleBadgeClass: function(r) {
+            if(r==='admin') return 'role-admin';
+            if(r==='mine_admin') return 'role-mine-admin';
+            if(r==='check_admin') return 'role-check-admin';
+            return 'role-uploader';
+          },
+          getRoleIcon: function(r) {
+            if(r==='admin') return 'fa-user-shield';
+            if(r==='mine_admin') return 'fa-user-tie';
+            if(r==='check_admin') return 'fa-user-check';
+            return 'fa-user';
+          },
+          logout: function(){ localStorage.removeItem('sysUser'); location.href='/login'; },
+          canEdit: function(u){ 
+            if(!this.user) return false; 
+            if(this.user.role==='admin') return true; 
+            if(this.user.role==='mine_admin'){ 
+              var um = (this.user.mines||[]); 
+              var umines = (u.mines||[]); 
+              var overlap=false; 
+              for(var i=0;i<umines.length;i++){ 
+                if(um.indexOf(umines[i])!==-1){ overlap=true; break; } 
+              } 
+              return u.role!=='admin' && (overlap || u.username===this.user.username); 
+            } 
+            return false; 
+          },
+          canDelete: function(u){ 
+            return this.canEdit(u) && (this.user.role==='admin' || u.role!=='admin'); 
+          },
+          canChangeRole: function(u) {
+            if(!this.user) return false;
+            if(this.user.role==='admin') return true;
+            if(this.user.role==='mine_admin') return u.role !== 'admin';
+            return false;
+          },
+          fetchUsers: function(){ 
+            var self=this; 
+            fetch('/api/users/').then(function(r){ return r.json(); }).then(function(data){ 
+              if(data && data.success){ 
+                self.users=(data.users||[]); 
+                // 保持矿区列表由 /api/users/mines 返回的数据决定，不再从用户数据合并
+                // Fetch user permissions
+                self.fetchAllUserPermissions();
+                // 预构建检查项缓存并计算各用户的检查项数量
+                self.buildChecksCache().then(function(){ self.computeCheckCounts(); self.fetchAllUserCheckCounts(); }).catch(function(){ self.computeCheckCounts(); self.fetchAllUserCheckCounts(); });
+              } 
+            }).catch(function(e){ 
+              self.openModal('网络错误','用户列表加载失败','error'); 
+            }); 
+          },
+          buildChecksCache: function(){
+            var self=this;
+            self.allChecksCache = [];
+            self.checksByMine = {};
+            if(self.user && self.user.role==='admin'){
+              return fetch('/api/permissions/checks')
+                .then(function(r){ return r.json(); })
+                .then(function(d){ if(d && d.success){ self.allChecksCache = d.checks||[]; self.allChecksCache.forEach(function(x){ var m=x.mine_name||''; self.checksByMine[m]=(self.checksByMine[m]||0)+1; }); } })
+                .catch(function(){});
+            } else if(self.user && self.user.role==='mine_admin'){
+              var mines=(self.user.mines||[]);
+              var ps = mines.map(function(m){
+                return fetch('/api/permissions/checks?mine_name='+encodeURIComponent(m))
+                  .then(function(r){ return r.json(); })
+                  .then(function(d){ if(d && d.success){ (d.checks||[]).forEach(function(x){ self.allChecksCache.push(x); self.checksByMine[m]=(self.checksByMine[m]||0)+1; }); } })
+                  .catch(function(){});
+              });
+              return Promise.all(ps).then(function(){});
+            } else {
+              return Promise.resolve();
+            }
+          },
+          computeCheckCounts: function(){
+            var self=this;
+            (self.users||[]).forEach(function(u){
+              if(u.role==='admin'){
+                u.check_count = (self.allChecksCache||[]).length;
+              } else if(u.role==='mine_admin'){
+                var mines=(u.mines||[]);
+                var cnt=0; (self.allChecksCache||[]).forEach(function(x){ if(mines.indexOf(x.mine_name)!==-1) cnt++; });
+                u.check_count = cnt;
+              } else {
+                // 其他角色使用显式授权数量（后续异步填充）
+                if(typeof u.check_count!=='number') u.check_count = 0;
+              }
+            });
+          },
+          fetchAllUserCheckCounts: function(){
+            var self=this;
+            var ps=(self.users||[]).filter(function(u){ return u.role!=='admin' && u.role!=='mine_admin'; }).map(function(u){
+              return fetch('/api/permissions/user-checks?user_id='+encodeURIComponent(u.id))
+                .then(function(r){ return r.json(); })
+                .then(function(d){ if(d && d.success){ var items=d.items||[]; u.check_count = items.length; } })
+                .catch(function(){});
+            });
+            Promise.all(ps).then(function(){ self.$forceUpdate(); });
+          },
+          fetchAllUserPermissions: function() {
+            var self = this;
+            var promises = (self.users||[]).map(function(u){
+              return fetch('/api/permissions/user/'+u.id+'/permissions')
+                .then(function(r){ return r.json(); })
+                .then(function(d){ 
+                  if(d && d.success) {
+                    u._permissions = d.permissions || [];
+                  }
+                })
+                .catch(function(){});
+            });
+            Promise.all(promises).then(function(){
+              self.$forceUpdate();
+            });
+          },
+          fetchPermissions: function() {
+            var self = this;
+            fetch('/api/permissions/list').then(function(r){ return r.json(); }).then(function(d){
+              if(d && d.success) {
+                self.allPermissions = d.permissions || [];
+              }
+            }).catch(function(){});
+          },
+          fetchRolePermissions: function() {
+            var self = this;
+            fetch('/api/permissions/roles').then(function(r){ return r.json(); }).then(function(d){
+              if(d && d.success) {
+                var rps = d.roles || [];
+                var map = {};
+                for(var i=0; i<rps.length; i++) {
+                  map[rps[i].name] = rps[i].permissions || [];
+                }
+                self.rolePermissions = map;
+              }
+            }).catch(function(){});
+          },
+          fetchMines: function(){
+            var self=this;
+            fetch('/api/users/mines').then(function(r){ return r.json(); }).then(function(d){
+              if(d && d.success){
+                var arr = d.mines || [];
+                self.knownMines = arr;
+              }
+            }).catch(function(){
+              // 保持现有列表，不做默认填充
+            });
+          },
+          fetchCategories: function(mineName){
+            var self=this;
+            // 如果指定了矿区，按矿区过滤
+            var url = '/api/permissions/categories';
+            if(mineName){
+              url += '?mine_name=' + encodeURIComponent(mineName);
+            }
+            fetch(url).then(function(r){ return r.json(); }).then(function(d){
+              if(d && d.success){
+                var arr = d.categories || [];
+                self.knownCategories = arr;
+                console.log('检查类别加载成功 (矿区: ' + (mineName || '全部') + '):', arr);
+              }
+            }).catch(function(err){
+              console.error('加载检查类别失败:', err);
+              // 回退到空数组，不显示类别
+              self.knownCategories = [];
+            });
+          },
+          groupPermissionsByCategory: function(permissions) {
+            var catMap = {};
+            for(var i=0; i<permissions.length; i++) {
+              var p = permissions[i];
+              var cat = p.category || '其他';
+              if(!catMap[cat]) {
+                catMap[cat] = [];
+              }
+              catMap[cat].push(p);
+            }
+            var result = [];
+            for(var c in catMap) {
+              result.push({ category: c, permissions: catMap[c] });
+            }
+            return result;
+          },
+          showUserPermissions: function(u) {
+            this.permDialog = {
+              visible: true,
+              user: u,
+              permissions: u._permissions || []
+            };
+          },
+          closePermDialog: function() {
+            this.permDialog.visible = false;
+          },
+          showUserMines: function(u){
+            this.mineDialog = {
+              visible: true,
+              user: u,
+              mines: (u.mines||[]).slice()
+            };
+          },
+          showUserChecks: function(u){
+            var self=this;
+            // 关闭其它可能打开的弹窗，避免遮挡或叠层问题
+            try{ self.closeChecksOverview(); }catch(_){}
+            try{ self.closeMineDialog(); }catch(_){}
+            try{ self.closePermDialog(); }catch(_){}
+            try{ if(self.editDialog && self.editDialog.visible) self.closeEdit(); }catch(_){}
+            // 打开检查项弹窗
+            self.checkDialog={ visible:true, user:u, items:[] };
+            fetch('/api/permissions/user-checks?user_id='+encodeURIComponent(u.id)).then(function(r){ return r.json(); }).then(function(d){
+              if(d && d.success){ self.checkDialog.items = d.items || []; }
+              else{ self.checkDialog.items = []; }
+            }).catch(function(){ self.checkDialog.items = []; });
+          },
+          closeCheckDialog: function(){ this.checkDialog.visible=false; },
+          openChecksOverview: function(){
+            var self=this; var list=self.paginatedUsers||[];
+            self.checksOverview={ visible:true, items: list.map(function(u){ return { user:u, count:(u.check_count||0) }; }) };
+          },
+          closeChecksOverview: function(){ this.checksOverview.visible=false; },
+          closeMineDialog: function(){
+            this.mineDialog.visible = false;
+          },
+          openEdit: function(u) {
+            this.editForm = {
+              userId: u.id,
+              username: u.username,
+              role: u.role,
+              selectedMines: (u.mines || []).slice()
+            };
+            this.editDialog = {
+              visible: true,
+              user: u
+            };
+            // 加载已分配检查项
+            this.assignedChecks = [];
+            var self=this;
+          fetch('/api/permissions/user-checks?user_id='+encodeURIComponent(u.id))
+              .then(function(r){return r.json();})
+              .then(function(d){ if(d && d.success){ self.assignedChecks = d.items || []; } })
+              .catch(function(){});
+          // 加载可授权检查项（管理员：全部；矿区管理员：所属矿区）
+          self.availableChecks = [];
+          if(self.user && self.user.role==='admin'){
+            fetch('/api/permissions/checks')
+              .then(function(r){return r.json();})
+              .then(function(d){ if(d && d.success){ self.availableChecks = d.checks || []; 
+                // 默认选择策略：按被编辑用户角色自动全选
+                self._checkToggles = {};
+                if(u && u.role==='admin'){
+                  (self.availableChecks||[]).forEach(function(x){ var k=(x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||''); self._checkToggles[k]=true; });
+                } else if(u && u.role==='mine_admin'){
+                  var mines=(self.editForm.selectedMines||[]);
+                  (self.availableChecks||[]).forEach(function(x){ var k=(x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||''); if(mines.indexOf(x.mine_name)!==-1){ self._checkToggles[k]=true; } });
+                }
+                // 同步 selectedChecksFromUI
+                var arr=[]; var toggles=self._checkToggles||{}; (self.availableChecks||[]).forEach(function(x){ var k=(x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||''); if(toggles[k]) arr.push({ mine_name:x.mine_name, category:x.category, check_name:x.name }); }); self.selectedChecksFromUI=arr;
+              } })
+              .catch(function(){});
+          } else if(self.user && self.user.role==='mine_admin'){
+            var mines = (self.user.mines||[]);
+            var ps = mines.map(function(m){
+              return fetch('/api/permissions/checks?mine_name='+encodeURIComponent(m))
+                .then(function(r){return r.json();})
+                .then(function(d){ if(d && d.success){ (d.checks||[]).forEach(function(it){ self.availableChecks.push(it); }); } })
+                .catch(function(){});
+            });
+            Promise.all(ps).then(function(){ 
+              // 默认选择策略：按被编辑用户角色自动全选
+              self._checkToggles = {};
+              if(u && u.role==='admin'){
+                (self.availableChecks||[]).forEach(function(x){ var k=(x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||''); self._checkToggles[k]=true; });
+              } else if(u && u.role==='mine_admin'){
+                var minesSel=(self.editForm.selectedMines||[]);
+                (self.availableChecks||[]).forEach(function(x){ var k=(x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||''); if(minesSel.indexOf(x.mine_name)!==-1){ self._checkToggles[k]=true; } });
+              }
+              var arr=[]; var toggles=self._checkToggles||{}; (self.availableChecks||[]).forEach(function(x){ var k=(x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||''); if(toggles[k]) arr.push({ mine_name:x.mine_name, category:x.category, check_name:x.name }); }); self.selectedChecksFromUI=arr;
+              self.$forceUpdate(); 
+            });
+          }
+        },
+          closeEdit: function() {
+            this.editDialog.visible = false;
+          },
+          saveEdit: function() {
+            var self = this;
+            var payload = {
+              role: self.editForm.role,
+              mine_names: self.editForm.selectedMines
+            };
+            fetch('/api/users/'+self.editForm.userId, {
+              method: 'PATCH',
+              headers: {'Content-Type':'application/json'},
+              body: JSON.stringify(payload)
+            }).then(function(r){ return r.json(); }).then(function(d){
+              if(d && d.success) {
+                // 计算检查授权变更
+                var assignedSet = {};
+                (self.assignedChecks||[]).forEach(function(it){ assignedSet[(it.mine_name||'')+'|'+(it.category||'')+'|'+(it.check_name||'')] = it; });
+                var selectedSet = {};
+                var selectedItems = (self.selectedChecksFromUI||self.assignedChecks||[]); // fallback
+                selectedItems.forEach(function(it){ selectedSet[(it.mine_name||'')+'|'+(it.category||'')+'|'+(it.check_name||it.name||'')] = it; });
+                var addItems = [];
+                var removeItems = [];
+                // 以 availableChecks 中激活项为准
+                (self.availableChecks||[]).forEach(function(it){
+                  var key = (it.mine_name||'')+'|'+(it.category||'')+'|'+(it.name||'');
+                  var sel = self.isCheckSelected(it);
+                  var was = assignedSet[key] != null;
+                  if(sel && !was){ addItems.push({ mine_name: it.mine_name, category: it.category, check_name: it.name }); }
+                  if(!sel && was){ var rid = assignedSet[key] && assignedSet[key].id; removeItems.push(rid? { id: rid } : { mine_name: it.mine_name, category: it.category, check_name: it.name }); }
+                });
+                var next = function(){
+                  // 先关闭编辑弹窗
+                  self.closeEdit();
+                  // 等待 DOM 更新后再弹出“保存成功”，避免两个弹窗同时存在
+                  self.$nextTick(function(){
+                    self.openModal('保存成功','用户信息已更新','success');
+                    // 成功提示自动关闭，无需确认点击
+                    setTimeout(function(){ try{ self.closeModal(); }catch(_){} }, 1500);
+                    self.fetchUsers();
+                  });
+                };
+                if(addItems.length>0){
+                  fetch('/api/permissions/user-checks/assign',{
+                    method:'POST', headers:{'Content-Type':'application/json'},
+                    body: JSON.stringify({ user_id: self.editForm.userId, items: addItems })
+                  }).then(function(r){return r.json();}).then(function(){
+                    if(removeItems.length>0){
+                      fetch('/api/permissions/user-checks/remove',{
+                        method:'POST', headers:{'Content-Type':'application/json'},
+                        body: JSON.stringify({ user_id: self.editForm.userId, items: removeItems })
+                      }).then(function(){ next(); }).catch(function(){ next(); });
+                    } else { next(); }
+                  }).catch(function(){ next(); });
+                } else if(removeItems.length>0){
+                  fetch('/api/permissions/user-checks/remove',{
+                    method:'POST', headers:{'Content-Type':'application/json'},
+                    body: JSON.stringify({ user_id: self.editForm.userId, items: removeItems })
+                  }).then(function(){ next(); }).catch(function(){ next(); });
+                } else { next(); }
+              } else {
+                self.openModal('保存失败', (d && d.error) || '保存失败','error');
+              }
+            }).catch(function(){
+              self.openModal('网络错误','请稍后重试','error');
+            });
+          },
+          // 检查授权交互
+          isCheckSelected: function(it){
+            var key = (it.mine_name||'')+'|'+(it.category||'')+'|'+(it.name||it.check_name||'');
+            var assignedSet = {};
+            (this.assignedChecks||[]).forEach(function(x){ assignedSet[(x.mine_name||'')+'|'+(x.category||'')+'|'+(x.check_name||'')] = true; });
+            // 允许在临时 UI 集合中记录切换的状态
+            var toggles = this._checkToggles || {};
+            if(typeof toggles[key] === 'boolean') return toggles[key];
+            return !!assignedSet[key];
+          },
+          selectedCheckCount: function(){
+            var self=this; var c=0; (self.availableChecks||[]).forEach(function(x){ if(self.isCheckSelected(x)) c++; }); return c;
+          },
+          totalChecksForEditedUser: function(){
+            var self=this; var list=self.availableChecks||[]; var u=self.editDialog && self.editDialog.user;
+            if(!u) return list.length;
+            if(u.role==='admin') return list.length;
+            if(u.role==='mine_admin'){
+              var mines=self.editForm.selectedMines||[];
+              var cnt=0; list.forEach(function(x){ if(mines.indexOf(x.mine_name)!==-1) cnt++; }); return cnt;
+            }
+            return 0;
+          },
+          canToggleCheck: function(it){
+            if(this.user && this.user.role==='admin') return true;
+            if(this.user && this.user.role==='mine_admin'){
+              return (this.user.mines||[]).indexOf(it.mine_name)!==-1;
+            }
+            return false;
+          },
+          toggleCheck: function(it){
+            if(!this.canToggleCheck(it)) return;
+            var key = (it.mine_name||'')+'|'+(it.category||'')+'|'+(it.name||'');
+            this._checkToggles = this._checkToggles || {};
+            var cur = this.isCheckSelected(it);
+            this._checkToggles[key] = !cur;
+            // 维护一个便于保存的集合
+            var arr = [];
+            var toggles = this._checkToggles;
+            (this.availableChecks||[]).forEach(function(x){
+              var k = (x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||'');
+              if(toggles[k]) arr.push({ mine_name: x.mine_name, category: x.category, check_name: x.name });
+            });
+            this.selectedChecksFromUI = arr;
+          },
+          toggleEditMine: function(m) {
+            if(this.isEditTagDisabled(m)) return;
+            var idx = this.editForm.selectedMines.indexOf(m);
+            if(idx === -1) {
+              this.editForm.selectedMines.push(m);
+            } else {
+              this.editForm.selectedMines.splice(idx, 1);
+            }
+          },
+          isEditTagDisabled: function(m) {
+            return this.user && this.user.role==='mine_admin' && (this.user.mines||[]).indexOf(m)===-1;
+          },
+          isFormTagDisabled: function(m){ 
+            return this.user && this.user.role==='mine_admin' && (this.user.mines||[]).indexOf(m)===-1; 
+          },
+          createUser: function(){ 
+            var self=this; 
+            if(!self.form.username || !self.form.password){ 
+              self.openModal('填写不完整','请输入用户名和密码','error'); 
+              return;
+            } 
+            var payload={ 
+              username:self.form.username, 
+              password:self.form.password, 
+              role:self.form.role 
+            }; 
+            var clean=(self.form.selectedMines||[]).slice(); 
+            if(self.user && self.user.role==='mine_admin'){ 
+              var allowed=(self.user.mines||[]); 
+              clean=clean.filter(function(m){ return allowed.indexOf(m)!==-1; }); 
+              if(clean.length===0){ 
+                self.openModal('请选择矿区','矿区管理员只能选择所属矿区','error'); 
+                return; 
+              } 
+            } 
+            payload.mine_names=clean; 
+            fetch('/api/users/',{ 
+              method:'POST', 
+              headers:{'Content-Type':'application/json'}, 
+              body: JSON.stringify(payload) 
+            }).then(function(r){ return r.json(); }).then(function(d){ 
+              if(d && d.success){ 
+                var newUserId = d.user && d.user.id;
+                var checksToAssign = self.form.selectedChecks || [];
+                
+                // 检查管理员或普通上传员角色分配检查项
+                if((self.form.role === 'check_admin' || self.form.role === 'uploader') && checksToAssign.length > 0 && newUserId){
+                  // 转换检查项数据格式为后端API要求的格式
+                  var items = checksToAssign.map(function(c){
+                    return {
+                      mine_name: c.mine_name,
+                      check_name: c.check_name || c.name
+                    };
+                  });
+                  
+                  fetch('/api/permissions/user-checks/assign', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                      user_id: newUserId,
+                      items: items
+                    })
+                  }).then(function(r){ return r.json(); }).then(function(assignResult){
+                    if(assignResult && assignResult.success){
+                      self.openModal('创建成功','用户已创建并分配 ' + (assignResult.affected || items.length) + ' 个检查权限','success');
+                    } else {
+                      self.openModal('部分成功','用户已创建，但检查权限分配失败: ' + (assignResult.error || '未知错误'),'warning');
+                    }
+                    self.fetchUsers();
+                    self.form={username:'',password:'',role:'uploader',selectedMines:[],selectedCategories:[],selectedChecks:[]};
+                    self.closeCreate();
+                  }).catch(function(err){
+                    console.error('检查权限分配失败:', err);
+                    self.openModal('部分成功','用户已创建，但检查权限分配出错','warning');
+                    self.fetchUsers();
+                    self.form={username:'',password:'',role:'uploader',selectedMines:[],selectedCategories:[],selectedChecks:[]};
+                    self.closeCreate();
+                  });
+                } else {
+                  self.openModal('创建成功','用户已创建','success');
+                  self.fetchUsers();
+                  self.form={username:'',password:'',role:'uploader',selectedMines:[],selectedCategories:[],selectedChecks:[]};
+                  self.closeCreate();
+                }
+              } else { 
+                self.openModal('创建失败', (d && d.error) || '创建失败','error'); 
+              } 
+            }).catch(function(){ 
+              self.openModal('网络错误','请稍后重试','error'); 
+            }); 
+          },
+          openCreate: function(){ 
+            this.create.visible = true; 
+              this.form = { username:'', password:'', role:'uploader', selectedMines:[], selectedCategories:[], selectedChecks:[] };
+            this.loadAvailableChecksForCreate();
+          },
+          closeCreate: function(){ this.create.visible = false; },
+          loadAvailableChecksForCreate: function(){
+            var self = this;
+            fetch('/api/mines/tree').then(function(r){ return r.json(); }).then(function(d){
+              if(d && d.success && d.data){
+                var checks = [];
+                (d.data||[]).forEach(function(mine){
+                  var mineName = mine.name;
+                  (mine.categories||[]).forEach(function(cat){
+                    var catName = cat.name;
+                    (cat.titles||[]).forEach(function(title){
+                      checks.push({ 
+                        mine_name: mineName, 
+                        category: catName, 
+                        name: title.name 
+                      });
+                    });
+                  });
+                });
+                self.availableChecksForCreate = checks;
+              }
+            }).catch(function(e){ console.error(e); });
+          },
+          isCreateCheckSelected: function(it){
+            var key = (it.mine_name||'')+'|'+(it.category||'')+'|'+(it.name||'');
+            return (this.form.selectedChecks||[]).some(function(x){
+              return ((x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||'')) === key;
+            });
+          },
+          canToggleCreateCheck: function(it){
+            if(this.user && this.user.role==='admin') return true;
+            if(this.user && this.user.role==='mine_admin'){
+              return (this.user.mines||[]).indexOf(it.mine_name)!==-1;
+            }
+            return false;
+          },
+          toggleCreateCheck: function(it){
+            if(!this.canToggleCreateCheck(it)) return;
+            if(!this.form.selectedChecks) this.form.selectedChecks = [];
+            
+            var key = (it.mine_name||'')+'|'+(it.category||'')+'|'+(it.name||'');
+            var idx = -1;
+            for(var i=0; i<this.form.selectedChecks.length; i++){
+              var x = this.form.selectedChecks[i];
+              var xKey = ((x.mine_name||'')+'|'+(x.category||'')+'|'+(x.name||x.check_name||''));
+              if(xKey === key){
+                idx = i;
+                break;
+              }
+            }
+            
+            if(idx === -1){
+              // 添加选中项
+              this.form.selectedChecks.push({ 
+                mine_name: it.mine_name, 
+                category: it.category, 
+                name: it.name,
+                check_name: it.name  // 同时保存为check_name供后端使用
+              });
+            } else {
+              // 移除选中项
+              this.form.selectedChecks.splice(idx, 1);
+            }
+          },
+          toggleFormMine: function(m){ 
+            if(this.isFormTagDisabled(m)) return; 
+            var idx=this.form.selectedMines.indexOf(m); 
+            if(idx===-1){ 
+              this.form.selectedMines.push(m); 
+            } else { 
+              this.form.selectedMines.splice(idx, 1); 
+            }
+            
+            // 矿区变化时，重新加载检查类别和检查项
+            this.onFormMineChange();
+          },
+          onFormMineChange: function(){
+            // 清空之前选择的类别和检查项
+            this.form.selectedCategories = [];
+            this.form.selectedChecks = [];
+            
+            // 如果选择了矿区，加载该矿区的检查类别
+            if(this.form.selectedMines && this.form.selectedMines.length > 0){
+              // 如果选择了多个矿区，加载第一个矿区的类别（或者可以合并所有矿区的类别）
+              var firstMine = this.form.selectedMines[0];
+              this.fetchCategories(firstMine);
+              
+              // 重新加载检查项（基于选中的矿区）
+              this.loadAvailableChecksForForm();
+            } else {
+              // 没有选择矿区，清空类别
+              this.knownCategories = [];
+            }
+          },
+          loadAvailableChecksForForm: function(){
+            var self = this;
+            var mines = this.form.selectedMines || [];
+            if(mines.length === 0){
+              this.availableChecksForCreate = [];
+              return;
+            }
+            
+            // 为每个矿区加载检查项
+            var promises = mines.map(function(m){
+              return fetch('/api/permissions/checks?mine_name='+encodeURIComponent(m))
+                .then(function(r){ return r.json(); });
+            });
+            
+            Promise.all(promises).then(function(results){
+              var allChecks = [];
+              results.forEach(function(d){
+                if(d && d.success && d.checks){
+                  allChecks = allChecks.concat(d.checks);
+                }
+              });
+              self.availableChecksForCreate = allChecks;
+            }).catch(function(err){
+              console.error('加载检查项失败:', err);
+              self.availableChecksForCreate = [];
+            });
+          },
+          toggleFormCategory: function(cat){
+            if(!this.form.selectedCategories) this.form.selectedCategories = [];
+            var idx = this.form.selectedCategories.indexOf(cat);
+            if(idx === -1){
+              this.form.selectedCategories.push(cat);
+            } else { 
+              this.form.selectedCategories.splice(idx, 1);
+            } 
+          },
+          onRoleChange: function(){
+            // 角色切换时清理不适用的选择
+            var role = this.form.role;
+            var keepChecks = (role === 'check_admin' || role === 'uploader');
+            if(!keepChecks){
+              this.form.selectedCategories = [];
+              this.form.selectedChecks = [];
+            }
+            if(role === 'admin'){
+              // 系统管理员不需要手动选择矿区
+              this.form.selectedMines = [];
+            }
+            // 确保基础字段存在
+            if(!this.form.selectedMines) this.form.selectedMines = [];
+            if(!this.form.selectedCategories) this.form.selectedCategories = [];
+            if(!this.form.selectedChecks) this.form.selectedChecks = [];
+          },
+          // 创建检查相关方法
+          openCreateCheck: function(){
+            this.createCheckDialog.visible = true;
+            this.checkForm = { mine_name:'', category:'', name:'', description:'', selectedCheckAdmins:[] };
+            this.checkAdminsInMine = [];
+          },
+          closeCreateCheck: function(){
+            this.createCheckDialog.visible = false;
+          },
+          onCheckMineChange: function(){
+            var self = this;
+            var mine = self.checkForm.mine_name;
+            if(!mine){
+              self.checkAdminsInMine = [];
+              return;
+            }
+            // 查询该矿区的检查管理员
+            self.checkAdminsInMine = (self.users||[]).filter(function(u){
+              return u.role==='check_admin' && (u.mines||[]).indexOf(mine)!==-1;
+            });
+            self.checkForm.selectedCheckAdmins = [];
+          },
+          isCheckAdminSelected: function(ca){
+            return this.checkForm.selectedCheckAdmins.indexOf(ca.id)!==-1;
+          },
+          toggleCheckAdmin: function(ca){
+            var idx = this.checkForm.selectedCheckAdmins.indexOf(ca.id);
+            if(idx===-1){
+              this.checkForm.selectedCheckAdmins.push(ca.id);
+            } else {
+              this.checkForm.selectedCheckAdmins.splice(idx, 1);
+            }
+          },
+          submitCreateCheck: function(){
+            var self = this;
+            if(!self.checkForm.mine_name || !self.checkForm.category || !self.checkForm.name){
+              self.openModal('信息不完整','请填写矿区、检查类型和检查名称','error');
+              return;
+            }
+            // 1. 调用后端创建检查（会自动授权给系统管理员和矿区管理员）
+            fetch('/api/mines/create', {
+              method: 'POST',
+              headers: {'Content-Type':'application/json'},
+              body: JSON.stringify({
+                level: 'title',
+                mine: self.checkForm.mine_name,
+                category: self.checkForm.category,
+                title: self.checkForm.name
+              })
+            }).then(function(r){ return r.json(); }).then(function(d){
+              if(d && d.success){
+                console.log('[创建检查成功] path='+d.path);
+                // 2. 如果选择了检查管理员，则分配给他们
+                if(self.checkForm.selectedCheckAdmins.length > 0){
+                  // 先获取刚创建的检查ID
+                  fetch('/api/permissions/checks?mine_name='+encodeURIComponent(self.checkForm.mine_name))
+                    .then(function(r){ return r.json(); })
+                    .then(function(checksData){
+                      if(checksData && checksData.success){
+                        var newCheck = (checksData.checks||[]).find(function(ck){
+                          return ck.name===self.checkForm.name && ck.category===self.checkForm.category;
+                        });
+                        if(newCheck && newCheck.id){
+                          var mine_id = newCheck.mine_id;
+                          var check_id = newCheck.id;
+                          // 批量分配给选中的检查管理员
+                          var assignPromises = self.checkForm.selectedCheckAdmins.map(function(uid){
+                            return fetch('/api/permissions/user-checks/assign', {
+                              method: 'POST',
+                              headers: {'Content-Type':'application/json'},
+                              body: JSON.stringify({
+                                user_id: uid,
+                                items: [{
+                                  mine_name: self.checkForm.mine_name,
+                                  category: self.checkForm.category,
+                                  check_name: self.checkForm.name,
+                                  mine_id: mine_id,
+                                  check_id: check_id
+                                }]
+                              })
+                            }).then(function(r){ return r.json(); });
+                          });
+                          Promise.all(assignPromises).then(function(){
+                            self.openModal('创建成功','检查已创建并分配给选中的检查管理员','success');
+                            self.closeCreateCheck();
+                            self.fetchUsers();
+                            self.buildChecksCache();
+                          }).catch(function(e){
+                            console.error(e);
+                            self.openModal('部分成功','检查已创建，但分配给检查管理员时出错','warning');
+                            self.closeCreateCheck();
+                            self.fetchUsers();
+                          });
+                        } else {
+                          self.openModal('创建成功','检查已创建（未找到检查ID，无法分配）','success');
+                          self.closeCreateCheck();
+                          self.fetchUsers();
+                        }
+                      } else {
+                        self.openModal('创建成功','检查已创建（查询检查ID失败，无法分配）','success');
+                        self.closeCreateCheck();
+                        self.fetchUsers();
+                      }
+                    });
+                } else {
+                  self.openModal('创建成功','检查已创建','success');
+                  self.closeCreateCheck();
+                  self.fetchUsers();
+                  self.buildChecksCache();
+                }
+              } else {
+                self.openModal('创建失败', (d && d.error) || '创建失败','error');
+              }
+            }).catch(function(e){
+              console.error(e);
+              self.openModal('网络错误','请稍后重试','error');
+            });
+          },
+          remove: function(u){ 
+            var self=this; 
+            self.openConfirm('确认删除','确认删除该用户？', function(){ 
+              fetch('/api/users/'+u.id,{ method:'DELETE' }).then(function(r){ return r.json(); }).then(function(d){ 
+                if(!(d && d.success)){ 
+                  self.openModal('删除失败', (d && d.error) || '删除失败','error'); 
+                } else { 
+                  self.openModal('删除成功','用户已删除','success'); 
+                  self.fetchUsers(); 
+                } 
+              }).catch(function(){ 
+                self.openModal('网络错误','请稍后重试','error'); 
+              }); 
+            }); 
+          },
+          openModal: function(title,text,type){ 
+            this.modal={ visible:true, title:title, text:text, type:type||'info', confirm:false, onOk:null }; 
+          },
+          openConfirm: function(title,text,onOk){ 
+            this.modal={ visible:true, title:title, text:text, type:'info', confirm:true, onOk:onOk }; 
+          },
+          closeModal: function(){ 
+            if(this.modal) this.modal.visible=false; 
+          },
+          confirmOk: function(){ 
+            try{ 
+              if(this.modal && typeof this.modal.onOk==='function'){ 
+                this.modal.onOk(); 
+              } 
+            } finally { 
+              this.closeModal(); 
+            } 
+          }
+        },
+        mounted: function(){ 
+          // 先加载矿区列表（数据库），再加载用户与权限
+          this.fetchMines();
+          // 不在初始时加载检查类别，等待用户选择矿区后再加载
+          this.fetchUsers();
+          this.fetchPermissions();
+          this.fetchRolePermissions();
+        }
+      });
+      app.mount('#app');
+    })();
+  </script>
+</body>
+</html>

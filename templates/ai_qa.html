@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI文档问答 - 煤矿文档资料管理系统</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="/static/base.css" />
+  <link rel="stylesheet" href="/static/ai_qa.css" />
+</head>
+<body>
+  <div class="layout" id="app">
+    {% include '_layout_header_nav.html' %}
+    {% raw %}
+    <main class="content ai-qa-page">
+      <button class="history-toggle-btn-fixed" @click="toggleHistoryPanel">
+        <i class="fa fa-history"></i> 历史记录
+      </button>
+      <div class="ai-qa-header">
+        <h1><i class="fa fa-robot"></i> AI文档问答助手</h1>
+        <p>选择参考文档，向AI提问，获取智能答案</p>
+      </div>
+
+      <div class="ai-qa-container">
+        <!-- 文档选择器 -->
+        <div class="document-selector">
+          <div class="selector-header">
+            <div class="selector-title">
+              <i class="fa fa-file-alt"></i>
+              参考文档
+            </div>
+            <button class="upload-ref-btn" @click="showUploadModal = true">
+              <i class="fa fa-upload"></i> 上传
+            </button>
+          </div>
+          
+          <div v-if="loadingDocs" style="text-align: center; padding: 20px; color: #9ca3af;">
+            <i class="fa fa-spinner fa-spin"></i> 加载中...
+          </div>
+          
+          <div v-else-if="documents.length === 0" style="text-align: center; padding: 20px; color: #9ca3af;">
+            <i class="fa fa-inbox"></i>
+            <p>暂无可用文档</p>
+          </div>
+          
+          <div v-else class="document-list">
+            <div 
+              v-for="doc in documents" 
+              :key="doc.id"
+              class="document-item"
+              :class="{selected: selectedDoc && selectedDoc.id === doc.id}"
+              @click="selectDocument(doc)"
+            >
+              <div class="document-info">
+                <div class="document-name">
+                  <i class="fa fa-file"></i>
+                  <span style="flex: 1; overflow: hidden; text-overflow: ellipsis;" :title="doc.name">{{ doc.name }}</span>
+                </div>
+              </div>
+              <div class="doc-actions" v-if="doc.type === 'reference'" @click.stop>
+                <button class="doc-action-btn delete-doc-btn" @click="deleteDocument(doc.id)">
+                  <i class="fa fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 上传参考文档弹窗 -->
+        <div class="upload-modal" v-if="showUploadModal" @click.self="closeUploadModal">
+          <div class="upload-modal-content">
+            <div class="upload-modal-header">
+              <div class="upload-modal-title">上传参考文档</div>
+              <button class="close-modal-btn" @click="closeUploadModal">×</button>
+            </div>
+            
+            <div class="upload-area" @click="$refs.fileInput.click()">
+              <input type="file" ref="fileInput" @change="handleFileSelect" 
+                     accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png,.gif,.bmp" multiple>
+              <i class="fa fa-cloud-upload-alt"></i>
+              <div>点击选择文件（可多选）</div>
+              <div style="font-size: 12px; color: #9ca3af; margin-top: 8px;">
+                支持 PDF, Word, TXT, 图片等格式
+              </div>
+            </div>
+            
+            <div v-if="uploadFiles.length > 0" style="max-height: 200px; overflow-y: auto; margin-bottom: 15px;">
+              <div v-for="(file, index) in uploadFiles" :key="index" 
+                   style="padding: 8px 10px; background: #f3f4f6; border-radius: 6px; margin-bottom: 6px; font-size: 14px; display: flex; justify-content: space-between; align-items: center;">
+                <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  <i class="fa fa-file"></i> {{ file.name }} ({{ formatFileSize(file.size) }})
+                </span>
+                <button @click="removeFile(index)" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 4px 8px;">
+                  <i class="fa fa-times"></i>
+                </button>
+              </div>
+            </div>
+            
+            <button class="send-btn" style="width: 100%;" @click="submitUpload" :disabled="uploadFiles.length === 0 || uploading">
+              {{ uploading ? '上传中...' : `确认上传 (${uploadFiles.length} 个文件)` }}
+            </button>
+            
+            <div class="error-message" v-if="uploadError">{{ uploadError }}</div>
+          </div>
+        </div>
+
+        <!-- 聊天区域 -->
+        <div class="chat-container">
+          <div class="chat-messages" ref="messagesContainer">
+            <div v-if="messages.length === 0" class="empty-state">
+              <i class="fa fa-comments"></i>
+              <p>请选择文档并开始提问</p>
+            </div>
+            
+            <template v-else>
+              <div 
+                v-for="(msg, index) in messages" 
+                :key="index"
+                class="message"
+                :class="msg.role"
+              >
+                <div class="message-avatar">
+                  <i :class="msg.role === 'user' ? 'fa fa-user' : 'fa fa-robot'"></i>
+                </div>
+                <div>
+                  <div class="message-content">{{ msg.content }}</div>
+                  <div class="message-time">{{ msg.time }}</div>
+                </div>
+              </div>
+              
+              <div v-if="isAsking" class="message ai">
+                <div class="message-avatar">
+                  <i class="fa fa-robot"></i>
+                </div>
+                <div class="loading-message">
+                  <span>AI正在思考</span>
+                  <div class="loading-dots">
+                    <span></span><span></span><span></span>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div class="chat-input-area">
+            <div class="error-message" v-if="errorMessage">
+              <i class="fa fa-exclamation-circle"></i> {{ errorMessage }}
+            </div>
+            
+            <div class="input-wrapper">
+              <textarea 
+                v-model="question"
+                class="chat-input"
+                placeholder="请输入您的问题..."
+                @keydown.enter.prevent="handleEnter"
+                :disabled="isAsking || !selectedDoc"
+              ></textarea>
+              <button 
+                class="send-btn"
+                @click="askQuestion"
+                :disabled="isAsking || !question.trim() || !selectedDoc"
+              >
+                <i class="fa fa-paper-plane"></i>
+                {{ isAsking ? '发送中...' : '发送' }}
+              </button>
+            </div>
+            
+            <div v-if="selectedDoc" class="current-doc-indicator">
+              <i class="fa fa-info-circle"></i> 
+              <strong>当前参考文档：</strong>{{ selectedDoc.name }}
+            </div>
+          </div>
+        </div>
+
+        <!-- 历史记录面板 -->
+        <div class="history-panel" v-if="showHistoryPanel">
+          <div class="history-header">
+            <div class="history-title">
+              <i class="fa fa-history"></i> 历史记录
+            </div>
+            <div class="history-actions">
+              <button v-if="!deleteMode" class="history-delete-mode-btn" @click="enterDeleteMode" title="批量删除">
+                <i class="fa fa-trash"></i>
+              </button>
+              <button v-if="deleteMode" class="history-cancel-btn" @click="cancelDeleteMode">
+                取消
+              </button>
+              <button v-if="deleteMode" class="history-confirm-delete-btn" @click="confirmBatchDelete" :disabled="selectedHistoryIds.length === 0">
+                删除({{ selectedHistoryIds.length }})
+              </button>
+              <button class="close-history-btn" @click="toggleHistoryPanel">
+                <i class="fa fa-times"></i>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="loadingHistory" class="history-loading">
+            <i class="fa fa-spinner fa-spin"></i> 加载中...
+          </div>
+
+          <div v-else-if="historyRecords.length === 0" class="history-empty">
+            <i class="fa fa-inbox"></i>
+            <p>暂无历史记录</p>
+          </div>
+
+          <div v-else class="history-list">
+            <div v-if="deleteMode" class="select-all-row">
+              <label class="checkbox-label">
+                <input type="checkbox" 
+                  :checked="selectedHistoryIds.length === historyRecords.length && historyRecords.length > 0"
+                  @change="toggleSelectAll">
+                <span>全选</span>
+              </label>
+            </div>
+            <div 
+              v-for="item in historyRecords" 
+              :key="item.id"
+              class="history-item"
+              :class="{selected: selectedHistoryIds.includes(item.id)}"
+              @click="deleteMode ? toggleSelect(item.id) : loadHistoryItem(item)"
+            >
+              <label v-if="deleteMode" class="history-checkbox" @click.stop>
+                <input type="checkbox" 
+                  :checked="selectedHistoryIds.includes(item.id)"
+                  @change="toggleSelect(item.id)">
+              </label>
+              <div class="history-item-content">
+                <div class="history-meta">
+                  <span class="history-doc-name">
+                    <i class="fa fa-file"></i> {{ item.documentName }}
+                  </span>
+                  <span class="history-time">{{ formatHistoryTime(item.createdAt) }}</span>
+                </div>
+                <div class="history-question">
+                  {{ item.question }}
+                </div>
+                <div class="history-answer">
+                  {{ item.answer.substring(0, 80) }}{{ item.answer.length > 80 ? '...' : '' }}
+                </div>
+              </div>
+            </div>
+
+            <div v-if="historyPagination.hasMore" class="load-more-wrapper">
+              <button class="load-more-btn" @click="loadMoreHistory" :disabled="loadingHistory">
+                {{ loadingHistory ? '加载中...' : '加载更多' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+    {% endraw %}
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data() {
+        return {
+          user: null,
+          documents: [],
+          selectedDoc: null,
+          messages: [],
+          question: '',
+          isAsking: false,
+          loadingDocs: true,
+          errorMessage: '',
+          showUploadModal: false,
+          uploadFiles: [],
+          uploading: false,
+          uploadError: '',
+          showHistoryPanel: false,
+          historyRecords: [],
+          loadingHistory: false,
+          deletingHistory: false,
+          deleteMode: false,
+          selectedHistoryIds: [],
+          historyPagination: {
+            page: 1,
+            pageSize: 20,
+            total: 0,
+            totalPages: 1
+          }
+        };
+      },
+      methods: {
+        roleLabel(role) {
+          const labels = {
+            'admin': '系统管理员',
+            'mine_admin': '矿井管理员',
+            'check_admin': '检查管理员',
+            'uploader': '文件上传员'
+          };
+          return labels[role] || role;
+        },
+        async loadHistory() {
+          this.loadingHistory = true;
+          try {
+            const res = await fetch(`/api/ai_qa/history?page=${this.historyPagination.page}&page_size=${this.historyPagination.pageSize}`, {
+              credentials: 'same-origin'
+            });
+            const data = await res.json();
+            if (data.success) {
+              // 如果是第一页，替换；否则追加
+              if (this.historyPagination.page === 1) {
+                this.historyRecords = data.history;
+              } else {
+                this.historyRecords = [...this.historyRecords, ...data.history];
+              }
+              this.historyPagination = data.pagination;
+            } else {
+              console.error('加载历史失败:', data.error);
+            }
+          } catch (err) {
+            console.error('加载历史出错:', err);
+          } finally {
+            this.loadingHistory = false;
+          }
+        },
+        toggleHistoryPanel() {
+          this.showHistoryPanel = !this.showHistoryPanel;
+          if (this.showHistoryPanel) {
+            // 重置分页并加载
+            this.historyPagination.page = 1;
+            this.loadHistory();
+          }
+        },
+        loadHistoryItem(item) {
+          // 加载历史记录到对话区
+          this.messages = [
+            {
+              role: 'user',
+              content: item.question,
+              time: item.createdAt.substring(11, 16)
+            },
+            {
+              role: 'ai',
+              content: item.answer,
+              time: item.createdAt.substring(11, 16)
+            }
+          ];
+          this.scrollToBottom();
+          // 自动关闭历史面板
+          this.showHistoryPanel = false;
+        },
+        async loadMoreHistory() {
+          if (this.loadingHistory || !this.historyPagination.hasMore) return;
+          
+          this.historyPagination.page++;
+          await this.loadHistory();
+        },
+        enterDeleteMode() {
+          this.deleteMode = true;
+          this.selectedHistoryIds = [];
+        },
+        cancelDeleteMode() {
+          this.deleteMode = false;
+          this.selectedHistoryIds = [];
+        },
+        toggleSelect(id) {
+          const index = this.selectedHistoryIds.indexOf(id);
+          if (index > -1) {
+            this.selectedHistoryIds.splice(index, 1);
+          } else {
+            this.selectedHistoryIds.push(id);
+          }
+        },
+        toggleSelectAll() {
+          if (this.selectedHistoryIds.length === this.historyRecords.length) {
+            this.selectedHistoryIds = [];
+          } else {
+            this.selectedHistoryIds = this.historyRecords.map(item => item.id);
+          }
+        },
+        async confirmBatchDelete() {
+          if (this.selectedHistoryIds.length === 0) return;
+          
+          if (!confirm(`确定要删除选中的 ${this.selectedHistoryIds.length} 条历史记录吗？`)) {
+            return;
+          }
+          
+          this.deletingHistory = true;
+          try {
+            const res = await fetch('/api/ai_qa/history/batch', {
+              method: 'DELETE',
+              headers: {'Content-Type': 'application/json'},
+              credentials: 'same-origin',
+              body: JSON.stringify({ ids: this.selectedHistoryIds })
+            });
+            const data = await res.json();
+            
+            if (data.success) {
+              // 从列表中移除已删除的项
+              this.historyRecords = this.historyRecords.filter(
+                item => !this.selectedHistoryIds.includes(item.id)
+              );
+              // 更新总数
+              this.historyPagination.total -= this.selectedHistoryIds.length;
+              // 退出删除模式
+              this.cancelDeleteMode();
+            } else {
+              alert('删除失败: ' + data.error);
+            }
+          } catch (err) {
+            alert('删除出错: ' + err.message);
+          } finally {
+            this.deletingHistory = false;
+          }
+        },
+        formatHistoryTime(datetime) {
+          if (!datetime) return '';
+          const date = new Date(datetime);
+          const now = new Date();
+          const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const yesterday = new Date(today);
+          yesterday.setDate(yesterday.getDate() - 1);
+          
+          if (date >= today) {
+            return '今天 ' + datetime.substring(11, 16);
+          } else if (date >= yesterday) {
+            return '昨天 ' + datetime.substring(11, 16);
+          } else {
+            return datetime.substring(5, 16).replace('-', '/');
+          }
+        },
+        async loadDocuments() {
+          this.loadingDocs = true;
+          try {
+            console.log('[AI Q&A] 开始加载文档列表...');
+            const res = await fetch('/api/ai_qa/documents', {
+              credentials: 'same-origin'
+            });
+            console.log('[AI Q&A] API响应状态:', res.status);
+            const data = await res.json();
+            console.log('[AI Q&A] API响应数据:', data);
+            if (data.success) {
+              this.documents = data.documents;
+              console.log('[AI Q&A] 成功加载文档数量:', data.documents.length);
+            } else {
+              console.error('[AI Q&A] 加载文档失败:', data.error);
+              this.errorMessage = '加载文档失败: ' + data.error;
+            }
+          } catch (err) {
+            console.error('[AI Q&A] 加载文档出错:', err);
+            this.errorMessage = '加载文档出错: ' + err.message;
+          } finally {
+            this.loadingDocs = false;
+          }
+        },
+        selectDocument(doc) {
+          this.selectedDoc = doc;
+          this.errorMessage = '';
+        },
+        handleEnter(e) {
+          if (!e.shiftKey) {
+            this.askQuestion();
+          }
+        },
+        async askQuestion() {
+          if (!this.question.trim() || !this.selectedDoc || this.isAsking) return;
+          
+          this.errorMessage = '';
+          const userQuestion = this.question.trim();
+          this.question = '';
+          
+          // 添加用户消息
+          this.messages.push({
+            role: 'user',
+            content: userQuestion,
+            time: this.formatTime(new Date())
+          });
+          
+          this.scrollToBottom();
+          this.isAsking = true;
+          
+          try {
+            const res = await fetch('/api/ai_qa/ask', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                question: userQuestion,
+                document_id: this.selectedDoc.id
+              })
+            });
+            
+            const data = await res.json();
+            
+            if (data.success) {
+              this.messages.push({
+                role: 'ai',
+                content: data.answer,
+                time: this.formatTime(new Date())
+              });
+              // 重新加载历史（从第一页开始）
+              this.historyPagination.page = 1;
+              this.loadHistory();
+            } else {
+              this.errorMessage = data.error || 'AI回答失败';
+            }
+          } catch (err) {
+            this.errorMessage = '请求出错: ' + err.message;
+          } finally {
+            this.isAsking = false;
+            this.scrollToBottom();
+          }
+        },
+        scrollToBottom() {
+          this.$nextTick(() => {
+            const container = this.$refs.messagesContainer;
+            if (container) {
+              container.scrollTop = container.scrollHeight;
+            }
+          });
+        },
+        formatFileSize(bytes) {
+          if (!bytes) return '0 B';
+          const k = 1024;
+          const sizes = ['B', 'KB', 'MB', 'GB'];
+          const i = Math.floor(Math.log(bytes) / Math.log(k));
+          return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+        },
+        formatTime(date) {
+          const hours = date.getHours().toString().padStart(2, '0');
+          const minutes = date.getMinutes().toString().padStart(2, '0');
+          return `${hours}:${minutes}`;
+        },
+        closeUploadModal() {
+          this.showUploadModal = false;
+          this.uploadFiles = [];
+          this.uploadError = '';
+          if (this.$refs.fileInput) {
+            this.$refs.fileInput.value = '';
+          }
+        },
+        handleFileSelect(e) {
+          const files = Array.from(e.target.files);
+          if (files.length > 0) {
+            this.uploadFiles = files;
+            this.uploadError = '';
+          }
+        },
+        removeFile(index) {
+          this.uploadFiles.splice(index, 1);
+        },
+        async submitUpload() {
+          if (this.uploadFiles.length === 0) return;
+          
+          this.uploading = true;
+          this.uploadError = '';
+          
+          let successCount = 0;
+          let failCount = 0;
+          const errors = [];
+          
+          try {
+            for (let i = 0; i < this.uploadFiles.length; i++) {
+              const file = this.uploadFiles[i];
+              
+              try {
+                const formData = new FormData();
+                formData.append('file', file);
+                
+                const res = await fetch('/api/ai_qa/reference/upload', {
+                  method: 'POST',
+                  body: formData
+                });
+                
+                const data = await res.json();
+                
+                if (data.success) {
+                  successCount++;
+                } else {
+                  failCount++;
+                  errors.push(`${file.name}: ${data.error || '上传失败'}`);
+                }
+              } catch (err) {
+                failCount++;
+                errors.push(`${file.name}: ${err.message}`);
+              }
+            }
+            
+            if (failCount === 0) {
+              alert(`成功上传 ${successCount} 个文档`);
+              this.closeUploadModal();
+              this.loadDocuments();
+            } else if (successCount === 0) {
+              this.uploadError = `所有文件上传失败\n${errors.join('\n')}`;
+            } else {
+              alert(`成功上传 ${successCount} 个，失败 ${failCount} 个`);
+              this.uploadError = `失败的文件:\n${errors.join('\n')}`;
+              this.loadDocuments();
+            }
+          } catch (err) {
+            this.uploadError = '上传出错: ' + err.message;
+          } finally {
+            this.uploading = false;
+          }
+        },
+        async deleteDocument(docId) {
+          if (!confirm('确定要删除此参考文档吗？')) return;
+          
+          // 提取数字ID
+          const id = docId.split('_')[1];
+          
+          try {
+            const res = await fetch(`/api/ai_qa/reference/${id}`, {
+              method: 'DELETE'
+            });
+            
+            const data = await res.json();
+            
+            if (data.success) {
+              // 如果删除的是当前选中的文档，清空选择
+              if (this.selectedDoc && this.selectedDoc.id === docId) {
+                this.selectedDoc = null;
+                this.messages = [];
+              }
+              this.loadDocuments();
+              alert('文档删除成功');
+            } else {
+              alert('删除失败: ' + data.error);
+            }
+          } catch (err) {
+            alert('删除出错: ' + err.message);
+          }
+        }
+      },
+      mounted() {
+        try {
+          const stored = localStorage.getItem('sysUser');
+          if (stored) {
+            this.user = JSON.parse(stored);
+          }
+        } catch (e) {
+          console.error('解析用户信息失败:', e);
+        }
+        // 加载历史记录
+        this.loadHistory();
+        
+        // 检查是否admin角色
+        if (this.user && this.user.role === 'admin') {
+          alert('系统管理员无权访问AI文档问答');
+          window.location.href = '/home';
+          return;
+        }
+        
+        if (!this.user) {
+          window.location.href = '/login';
+          return;
+        }
+        
+        this.loadDocuments();
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

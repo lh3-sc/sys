@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>我的上传 - 煤矿文档资料管理系统</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="/static/base.css" />
+  <style>
+    .grid{display:grid;grid-template-columns:minmax(320px,1fr) 140px 140px 120px;gap:8px}
+    .row,.head{padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;display:grid;grid-template-columns:inherit;align-items:center}
+    .head{font-weight:600;background:linear-gradient(180deg,#f8fafc,#eef2ff)}
+  </style>
+</head>
+<body>
+  <div id="app" class="layout">
+    {% include '_layout_header_nav.html' %}
+    {% raw %}
+    <main class="content">
+      <div class="card" style="padding:12px">
+        <div class="head grid">
+          <div>名称</div><div>大小</div><div>上传时间</div><div>操作</div>
+        </div>
+        <div>
+          <div class="row grid" v-for="f in myUploads" :key="f.path">
+            <div>{{f.name}}</div>
+            <div style="text-align:center">{{formatSize(f.size)}}</div>
+            <div style="text-align:center">{{f.uploaded_at}}</div>
+            <div style="text-align:center"><button class="btn">下载</button></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+    {% endraw %}
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data(){ return { user:(localStorage.getItem('sysUser')? JSON.parse(localStorage.getItem('sysUser')): null), myUploads:[] } },
+      mounted(){ this.fetchMyUploads(); },
+      methods:{
+        roleLabel(r){ return r==='admin'?'系统管理员':(r==='mine_admin'?'矿区管理员':(r==='check_admin'?'检查管理员':'普通上传员')) },
+        logout(){ localStorage.removeItem('sysUser'); location.href='/login'; },
+        formatSize(n){ if(!n && n!==0) return '-'; const u=['B','KB','MB','GB']; let i=0; while(n>1024&&i<u.length-1){n/=1024;i++} return `${n.toFixed(i?2:0)} ${u[i]}` },
+        async fetchMyUploads(){ try{ const r=await fetch('/api/files/my-uploads'); const j=await r.json(); if(j && j.success){ this.myUploads=j.files||[]; } }catch(e){ /* ignore */ } }
+      },
+      computed:{ }
+    }).mount('#app');
+  </script>
+</body>
+</html>

@@ -1,0 +1,194 @@
+{% raw %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>登录 - 基于多模态信息交互的煤矿文档资料智能管理系统</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <style>
+    :root{ --primary:#2563eb; --primary-600:#1e40af; --bg:#eef2ff; --card:#ffffff; --border:#e5e7eb; --text:#0f172a; --muted:#475569; --icon:#64748b; --success:#16a34a; --error:#ef4444; --info:#2563eb; --warning:#f59e0b; --overlay:rgba(2,6,23,.48) }
+    body{margin:0;background:linear-gradient(135deg,#eef2ff 0%,#f8fafc 100%);color:var(--text);font-family:Segoe UI,system-ui,Roboto,Helvetica,Arial,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;font-size:19px}
+    .card{width:700px;background:var(--card);border:1px solid var(--border);border-radius:24px;box-shadow:0 16px 48px rgba(37,99,235,.22);padding:48px 52px}
+    .brand{display:flex;align-items:center;gap:14px;justify-content:center;color:var(--primary);font-weight:800;margin-bottom:20px;font-size:32px}
+    .subtitle{color:var(--muted);text-align:center;margin-bottom:28px;font-size:19px;font-weight:500}
+    .field{display:flex;flex-direction:column;gap:12px;margin:20px 0}
+    .field label{color:var(--muted);font-weight:600;font-size:18px}
+    .input{padding:16px 18px;border:1.5px solid var(--border);border-radius:14px;background:#fff;outline:none;color:var(--text);font-size:19px}
+    .input:focus{border-color:#93c5fd;box-shadow:0 0 0 3px rgba(147,197,253,.35)}
+    .input-wrap{display:flex;align-items:center;border:1.5px solid var(--border);border-radius:14px;background:#fff}
+    .input-wrap input{flex:1;padding:16px 18px;border:none;background:transparent;outline:none;color:var(--text);font-size:19px}
+    .input-wrap .icon{width:48px;text-align:center;color:var(--icon);cursor:pointer;font-size:20px}
+    .btn{width:100%;padding:16px 18px;border:none;border-radius:12px;background:linear-gradient(90deg,#3b82f6,#2563eb);color:#fff;cursor:pointer;font-weight:600;transition:filter .12s ease-in;font-size:19px}
+    .btn:hover{filter:brightness(1.05)}
+    .btn-secondary{background:#ffffff;color:var(--primary);border:1.5px solid #93c5fd;font-size:19px}
+    .btn-secondary:hover{filter:none;box-shadow:0 0 0 3px rgba(147,197,253,.35)}
+    .btn[disabled]{opacity:.7;cursor:not-allowed}
+    select.input{appearance:auto;font-size:19px}
+    /* Modal */
+    .modal-backdrop{position:fixed;inset:0;background:radial-gradient(1200px 600px at 50% 50%, rgba(255,255,255,.85), rgba(255,255,255,.55));backdrop-filter:blur(2px) saturate(1.02);display:flex;align-items:center;justify-content:center;z-index:1000}
+    .modal{width:700px;background:#fff;border-radius:20px;box-shadow:0 24px 48px rgba(2,6,23,.25);overflow:hidden;border:1px solid var(--border)}
+    .modal-header{display:flex;align-items:center;gap:12px;padding:18px 22px;color:#fff;font-size:20px}
+    .modal-header.success{background:linear-gradient(100deg,#22c55e 0%,#16a34a 70%)}
+    .modal-header.error{background:linear-gradient(100deg,#ef4444 0%,#dc2626 70%)}
+    .modal-header.info{background:linear-gradient(90deg,#60a5fa 0%,#3b82f6 55%,#93c5fd 100%);box-shadow:inset 0 -1px 0 rgba(255,255,255,.25)}
+    .modal-header i{color:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35));font-size:24px}
+    .modal-title{font-weight:800;letter-spacing:.5px;text-shadow:0 1px 2px rgba(0,0,0,.25);font-size:20px}
+    .modal-body{padding:24px;color:var(--text);font-size:18px}
+    .modal-footer{padding:18px 22px;text-align:right;border-top:1px solid #e5e7eb}
+    .modal-footer .btn{width:auto;font-size:18px}
+    /* Toast (centered) */
+    .toast-wrap{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;gap:14px;z-index:1100;pointer-events:none}
+    .toast{min-width:460px;max-width:700px;padding:22px 26px;border-radius:18px;box-shadow:0 16px 32px rgba(2,6,23,.22);display:flex;gap:16px;align-items:flex-start;border-left:5px solid var(--info);background:#ffffff;pointer-events:auto;animation:fadeInCenter .18s ease-out;will-change:opacity,transform}
+    .toast.success{border-left-color:#16a34a}
+    .toast.error{border-left-color:#ef4444}
+    .toast .toast-title{font-weight:700;color:var(--text);font-size:19px}
+    .toast .toast-text{color:var(--muted);margin-top:6px;font-size:18px}
+    .toast i{color:var(--icon);margin-top:2px;font-size:24px}
+    @keyframes fadeInCenter{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
+  </style>
+</head>
+<body>
+  <div id="app" class="card">
+    <div class="brand"><i class="fas fa-cubes"></i> 基于多模态信息交互的煤矿文档资料智能管理系统</div>
+    <div class="subtitle">请登录后进入首页</div>
+    <div class="field">
+      <label>用户名</label>
+      <input v-model="username" class="input" placeholder="如 admin / m_wobei / u_001" />
+    </div>
+    <div class="field">
+      <label>密码</label>
+      <div class="input-wrap">
+        <input v-model="password" :type="showLoginPwd?'text':'password'" placeholder="请输入密码" />
+        <div class="icon" @click="showLoginPwd=!showLoginPwd"><i :class="showLoginPwd?'fas fa-eye-slash':'fas fa-eye'"></i></div>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+      <button class="btn" :disabled="submitting" @click="login">{{ submitting? '登录中…' : '登录' }}</button>
+      <button type="button" class="btn btn-secondary" @click="openRegister">用户注册</button>
+    </div>
+    <!-- Toast notifications -->
+    <div class="toast-wrap" v-if="toasts.length">
+      <div class="toast" :class="t.type" v-for="t in toasts" :key="t.id" @click="dismissToast(t.id)">
+        <i v-if="t.type==='success'" class="fas fa-check-circle"></i>
+        <i v-else-if="t.type==='error'" class="fas fa-circle-exclamation"></i>
+        <i v-else class="fas fa-info-circle"></i>
+        <div>
+          <div class="toast-title">{{t.title}}</div>
+          <div class="toast-text">{{t.text}}</div>
+        </div>
+      </div>
+    </div>
+    <!-- Register Dialog -->
+    <div class="modal-backdrop" v-if="registerModal.visible" @click.self="closeRegister">
+      <div class="modal">
+        <div class="modal-header info"><i class="fas fa-user-plus"></i><div class="modal-title">用户注册</div></div>
+        <div class="modal-body">
+          <div class="dialog-grid">
+            <div class="field">
+              <label>用户名 <span style="color:#64748b;font-size:16px;font-weight:500;">(2-20位中文、字母、数字或下划线)</span></label>
+              <input v-model="register.username" class="input" placeholder="请输入用户名" />
+            </div>
+            <div class="field">
+              <label>所属矿区 <span style="color:#ef4444;font-weight:700;font-size:18px;">*</span></label>
+              <select v-model="register.mine_name" class="input">
+                <option value="">请选择矿区</option>
+                <option v-for="mine in minesList" :key="mine" :value="mine">{{mine}}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>密码 <span style="color:#64748b;font-size:16px;font-weight:500;">(至少6位)</span></label>
+              <div class="input-wrap">
+                <input v-model="register.password" :type="showRegPwd?'text':'password'" placeholder="请输入密码" />
+                <div class="icon" @click="showRegPwd=!showRegPwd"><i :class="showRegPwd?'fas fa-eye-slash':'fas fa-eye'"></i></div>
+              </div>
+            </div>
+            <div class="field">
+              <label>确认密码</label>
+              <div class="input-wrap">
+                <input v-model="register.confirm" :type="showConfirmPwd?'text':'password'" placeholder="再次输入密码" />
+                <div class="icon" @click="showConfirmPwd=!showConfirmPwd"><i :class="showConfirmPwd?'fas fa-eye-slash':'fas fa-eye'"></i></div>
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:20px;padding:18px;background:#f1f5f9;border-radius:10px;color:#475569;font-size:17px;line-height:1.6;">
+            <i class="fas fa-info-circle" style="font-size:18px;"></i> 注册后默认角色为"上传员"，需要管理员分配检查权限后才能使用完整功能
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="closeRegister" style="font-size:18px;">取消</button>
+          <button class="btn" @click="submitRegister" style="font-size:18px;">确认注册</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data(){ return { username:'', password:'', submitting:false, showLoginPwd:false, showRegPwd:false, showConfirmPwd:false, register:{ username:'', password:'', confirm:'', mine_name:'' }, modal:{ visible:false, title:'', text:'', type:'info' }, registerModal:{ visible:false }, toasts:[], minesList:[] } },
+      methods:{
+        roleOf(user){ return user==='admin'?'admin':(user.startsWith('m_')?'mine_admin':'uploader'); },
+        async login(){
+          this.submitting = true;
+          if(!this.username || !this.password){ this.submitting=false; return this.openModal('填写不完整','请完整填写用户名和密码','error'); }
+          try{
+            const resp = await fetch('/api/auth/login',{
+              method:'POST', headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({ username:this.username, password:this.password })
+            });
+            const data = await resp.json();
+            if(data && data.success){
+              localStorage.setItem('sysUser', JSON.stringify(data.user||{}));
+              this.showToast('登录成功','欢迎使用基于多模态信息交互的煤矿文档资料智能管理系统','success');
+              setTimeout(()=>{ location.href='/home'; }, 800);
+            } else {
+              this.showToast('登录失败', (data && data.error) || '登录失败','error');
+            }
+          }catch(e){ this.showToast('网络错误','请稍后重试','error'); }
+          this.submitting = false;
+        },
+        async submitRegister(){
+          const r=this.register;
+          if(!r.username || !r.password){ return this.showToast('填写不完整','请至少填写用户名和密码','error'); }
+          if(!r.mine_name){ return this.showToast('填写不完整','请选择所属矿区','error'); }
+          if(r.username.length<2 || r.username.length>20){ return this.showToast('用户名格式错误','用户名长度应为2-20位','error'); }
+          // 允许中文、字母、数字和下划线
+          if(!/^[\u4e00-\u9fa5a-zA-Z0-9_]+$/.test(r.username)){ return this.showToast('用户名格式错误','用户名只能包含中文、字母、数字和下划线','error'); }
+          if(r.password.length<6){ return this.showToast('密码过短','密码长度至少为 6 位','error'); }
+          if(r.confirm && r.confirm!==r.password){ return this.showToast('密码不一致','两次输入的密码不一致','error'); }
+          try{
+            const resp = await fetch('/api/auth/register',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(r) });
+            const data = await resp.json();
+            if(data && data.success){ 
+              this.showToast('注册成功','请使用新账号登录','success'); 
+              this.closeRegister(); 
+              this.register={ username:'', password:'', confirm:'', mine_name:'' };
+              this.username = r.username;
+            }
+            else { this.showToast('注册失败',(data && data.error) || '注册失败','error'); }
+          }catch(e){ this.showToast('网络错误','请稍后重试','error'); }
+        },
+        async loadMines(){
+          try{
+            const resp = await fetch('/api/auth/mines');
+            const data = await resp.json();
+            if(data && data.success){ this.minesList = data.mines || []; }
+          }catch(e){ console.error('加载矿区列表失败',e); }
+        },
+        async openRegister(){ 
+          await this.loadMines();
+          this.registerModal.visible=true; 
+        },
+        closeRegister(){ this.registerModal.visible=false; },
+        showToast(title,text,type){ var id=Date.now()+Math.random(); this.toasts.push({id:id,title:title,text:text,type:type||'info'}); var self=this; setTimeout(function(){ self.dismissToast(id); }, 3000); },
+        dismissToast(id){ this.toasts=this.toasts.filter(function(t){ return t.id!==id; }); },
+        openModal(title,text,type){ this.showToast(title,text,type); },
+        closeModal(){ this.toasts=[]; }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
+{% endraw %}

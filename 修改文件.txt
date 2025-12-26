@@ -1,0 +1,90 @@
+归档功能：
+    archive_service.py
+    fs_service.py
+    files.html检查管理员不显示管理矿区（一行代码）
+检查目录创建：
+    config.py
+    checklist_service.py
+    upload.py
+    home.html
+    pip install pdfplumber
+files页面适配：
+    files.html
+    files.css
+搜索：
+    search.py
+    permission_service.py
+cabinet检索功能修改：
+    cabinet.py
+    cabinet.html
+归档改进：
+    files.py
+    cabinet_ai_service.py
+矿区管理员权限显示bug：
+    permission.py
+回收站加载框：
+    trash.html
+数据库问题:采用连接池
+    db.py
+    app.py
+    pip install DBUtils/dbutils
+首页显示bug：
+    stats.py
+文件归档：
+    添加description字段：
+    ALTER TABLE `files` ADD COLUMN `description` TEXT NULL COMMENT '文件描述信息，包含提取的设备名、矿井名等内容' AFTER `audit_date`;
+按住ctrl批量上传：
+    approvals.html
+
+降低模型精度：
+    ai_service.py
+    cabinet_ai_service.py
+
+改到空间大的F盘
+文件复制再测试
+
+paddleocr:离线使用
+pip install paddlepaddle-gpu==3.0.0 -i https://www.paddlepaddle.org.cn/packages/stable/cu118/
+pip install "paddleocr>=2.7" -i https://pypi.tuna.tsinghua.edu.cn/simple
+pip install pymupdf  # 用来把 PDF 页转成图片
+pip install pyclipper shapely  # 如缺再装
+pip install "paddlex[ocr]"
+pip install pandas  
+pip install Pillow 
+pip install beautifulsoup4 lxml -q
+
+pip install timm -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+
+
+第二版：
+    测试图片、文档、视频、音频信息提取的功能！！最后视频、音频描述生成不了、ai文档问答不了的bug：（现场测试出现了什么问题，应该是版本的问题）
+    
+    电子资料柜覆盖上传bug：
+        cabinet.py
+        cabinet.html
+
+    推荐相似度逻辑改进，阈值的问题：（注意bge没梯子的场景）
+        cabinet_ai_service.py
+        archive_service.py
+
+    添加按钮修改，检查目录支持批量上传、目录上传，从文件名提取审核日期：
+        files.html
+        files.py
+
+    修改文档描述提取逻辑：
+
+    电子资料柜文件夹上传：
+
+    电子资料柜和检查文件上传关联（可以选择电子资料柜的文件上传，一层一层）：批量上传：
+
+    ai文档问答文件要可以选择电子资料柜的：
+
+    pip install bge-small-zh-v1.5
+    不挂梯子试一试:qwen、bge-small-zh-v1.5(模型加载失败会回退关键字）、paddleocr
+
+
+
+
+
+

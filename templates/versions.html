@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>版本历史 - 煤矿文档资料管理系统</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="/static/base.css" />
+  <style>
+    .timeline{display:flex;flex-direction:column;gap:10px}
+    .version{border-left:3px solid #2563eb;padding-left:10px}
+  </style>
+</head>
+<body>
+  <div id="app" class="layout">
+    {% include '_layout_header_nav.html' %}
+    {% raw %}
+    <main class="content">
+      <div class="card">
+        <div style="display:flex;gap:8px;margin-bottom:10px">
+          <input v-model="query" class="btn" placeholder="输入文件名，查看版本历史" style="flex:1" />
+          <button class="btn btn-primary" @click="search">查询</button>
+        </div>
+        <div class="timeline">
+          <div class="version" v-for="v in versions" :key="v.version">
+            <div><strong>v{{v.version}}</strong> · {{v.date}} · {{v.name}} · {{formatSize(v.size)}}</div>
+            <div style="margin-top:6px"><button class="btn">下载该版本</button></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+    {% endraw %}
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data(){ return { user:(localStorage.getItem('sysUser')? JSON.parse(localStorage.getItem('sysUser')): null), query:'', versions:[{version:1,date:'2025-11-01',name:'A.v1.pdf',size:1024*500},{version:2,date:'2025-11-05',name:'A.v2.pdf',size:1024*550}] } },
+      methods:{ roleLabel(r){ return r==='admin'?'系统管理员':(r==='mine_admin'?'矿区管理员':(r==='check_admin'?'检查管理员':'普通上传员')) }, logout(){ localStorage.removeItem('sysUser'); location.href='/login'; }, formatSize(n){ if(!n&&n!==0) return '-'; const u=['B','KB','MB','GB']; let i=0; while(n>1024&&i<u.length-1){n/=1024;i++} return `${n.toFixed(i?2:0)} ${u[i]}` }, search(){ /* TODO: 接 /api/versions */ } }
+    }).mount('#app');
+  </script>
+</body>
+</html>

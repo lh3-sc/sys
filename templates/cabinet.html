@@ -1,0 +1,2148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>电子资料柜 - 煤矿文档资料管理系统</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="/static/base.css" />
+  <link rel="stylesheet" href="/static/files.css" />
+  <link rel="stylesheet" href="/static/cabinet.css?v=20251217" />
+</head>
+<body>
+  <div class="layout" id="app">
+    {% include '_layout_header_nav.html' %}
+    {% raw %}
+    <main class="content cabinet-page">
+      <!-- 左侧文件夹导航 -->
+      <div class="cabinet-sidebar">
+        <div class="sidebar-header">
+          <div class="sidebar-title">
+            <i class="fa fa-folder-tree"></i>
+            文件夹
+          </div>
+          <button v-if="(canUpload || canDelete) && !isAdmin" class="sidebar-new-folder-btn" @click="openCreateFirstLevelFolderModal">
+            <i class="fa fa-plus"></i> 新建
+          </button>
+        </div>
+        <div class="sidebar-folder" 
+             v-for="folder in firstLevelFolders" 
+             :key="folder.path"
+             :class="{active: selectedFirstFolder === folder.path}">
+          <i class="fa fa-folder"></i>
+          <span class="sidebar-folder-name" @click="selectFirstLevelFolder(folder.path)">{{ folder.name }}</span>
+          <button v-if="canDelete && !isAdmin" class="sidebar-folder-edit" @click.stop="openRenameModal('folder', {path: folder.path, name: folder.name})">
+            <i class="fa fa-edit"></i>
+          </button>
+          <button v-if="canDelete && !isAdmin" class="sidebar-folder-delete" @click.stop="deleteFirstLevelFolder(folder.path)">
+            <i class="fa fa-trash"></i>
+          </button>
+        </div>
+        <div v-if="firstLevelFolders.length === 0" style="text-align: center; color: #9ca3af; font-size: 14px; padding: 20px 0;">
+          暂无文件夹
+        </div>
+      </div>
+
+      <!-- 右侧内容区域 -->
+      <div class="cabinet-main">
+        <!-- 操作栏 -->
+        <div class="cabinet-header">
+          <div class="cabinet-title">
+            <i class="fa fa-archive"></i>
+            电子信息柜
+          </div>
+          <div class="cabinet-actions" v-if="(canUpload || canDelete) && selectedFirstFolder && !isAdmin">
+            <!-- 批量模式操作栏 -->
+            <div class="batch-actions" v-if="isBatchMode">
+              <label style="display: flex; align-items: center; gap: 5px; font-size: 14px; color: #374151;">
+                <input type="checkbox" class="select-all-checkbox" :checked="isAllSelected" @change="toggleSelectAll" />
+                全选
+              </label>
+              <span style="font-size: 14px; color: #6b7280;">
+                已选 {{ selectedFiles.length + selectedFolders.length }} 项
+              </span>
+              <button class="upload-btn" style="background: #ef4444;" @click="batchDelete" :disabled="selectedFiles.length === 0 && selectedFolders.length === 0">
+                <i class="fa fa-trash"></i> 删除选中
+              </button>
+              <button class="upload-btn" style="background: #6b7280;" @click="exitBatchMode">
+                <i class="fa fa-times"></i> 退出批量模式
+              </button>
+            </div>
+            <!-- 普通模式操作栏 -->
+            <template v-else>
+              <button class="upload-btn" style="background: #ef4444;" @click="enterBatchMode" v-if="canDelete && (folders.length > 0 || files.length > 0)">
+                <i class="fa fa-trash-alt"></i> 批量删除
+              </button>
+              <button class="upload-btn" style="background: #8b5cf6;" @click="openCreateFolderModal" v-if="canUpload || canDelete">
+                <i class="fa fa-folder-plus"></i> 新建文件夹
+              </button>
+              <button class="upload-btn" @click="openUploadModal" v-if="canUpload">
+                <i class="fa fa-upload"></i> 上传文件
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <!-- 面包屑导航和搜索栏 -->
+        <div style="margin-bottom: 15px; padding: 0 20px; display: flex; justify-content: space-between; align-items: center;" v-if="currentPath && selectedFirstFolder">
+          <div class="breadcrumbs">
+            <button @click="navigateToFolder(selectedFirstFolder)" style="padding: 8px 14px; background: #f3f4f6; border: none; border-radius: 4px; cursor: pointer; font-size: 16px; margin-right: 8px;">
+              <i class="fa fa-home"></i> {{ selectedFirstFolder }}
+            </button>
+            <template v-for="(part, index) in subPathParts" :key="index">
+              <span style="color: #9ca3af; margin: 0 4px; font-size: 16px;">/</span>
+              <button @click="navigateToFolder(selectedFirstFolder + '/' + subPathParts.slice(0, index + 1).join('/'))" 
+                      style="padding: 8px 14px; background: #f3f4f6; border: none; border-radius: 4px; cursor: pointer; font-size: 16px;">
+                {{ part }}
+              </button>
+            </template>
+          </div>
+          
+          <div v-if="!isAdmin" style="display: flex; gap: 8px; align-items: center;">
+            <div class="search-box" style="position: relative;">
+              <input type="text" v-model="searchKeyword" @keyup.enter="handleSearch" placeholder="搜索当前文件夹..." 
+                     style="padding: 6px 12px; padding-right: 30px; border: 1px solid #e5e7eb; border-radius: 4px; font-size: 14px; width: 200px;">
+              <i class="fa fa-search" @click="handleSearch" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: #9ca3af; cursor: pointer;"></i>
+            </div>
+            <button @click="refreshFiles" title="刷新" style="padding: 6px 12px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 4px; cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; color: #4b5563;">
+              <i class="fa fa-refresh"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 文件和文件夹列表 -->
+        <div class="cabinet-content" style="flex: 1; overflow-y: auto; padding: 0 20px; display: flex; flex-direction: column;">
+          <div v-if="!selectedFirstFolder" style="text-align: center; padding: 80px 20px; color: #9ca3af;">
+            <i class="fa fa-folder-open" style="font-size: 64px; margin-bottom: 20px;"></i>
+            <div style="font-size: 18px;">请从左侧选择一个文件夹</div>
+          </div>
+
+          <div v-else-if="folders.length === 0 && files.length === 0" style="text-align: center; padding: 80px 20px; color: #9ca3af;">
+            <i class="fa fa-inbox" style="font-size: 64px; margin-bottom: 20px;"></i>
+            <div style="font-size: 18px;">该文件夹为空</div>
+          </div>
+
+          <div class="files-table-container" v-else style="flex: 1; overflow-y: auto;">
+            <table class="files-table">
+              <thead style="position: sticky; top: 0; z-index: 10;">
+                <tr>
+                  <th v-if="isBatchMode && !isAdmin" style="width: 40px; text-align: center;">
+                    <input type="checkbox" class="select-all-checkbox" :checked="isAllSelected" @change="toggleSelectAll" />
+                  </th>
+                  <th>名称</th>
+                  <th style="width: 120px; text-align: center;">修改日期</th>
+                  <th style="width: 90px; text-align: center;">类型</th>
+                  <th style="width: 90px; text-align: center;">大小</th>
+                  <th v-if="!isAdmin" style="width: 180px; text-align: center;">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- 文件夹行 -->
+                <tr v-for="folder in folders" :key="'folder-' + folder.name" @click="navigateToFolder(folder.path)" style="cursor: pointer;">
+                  <td v-if="isBatchMode && !isAdmin" style="text-align: center;" @click.stop>
+                    <input type="checkbox" class="select-all-checkbox" :checked="selectedFolders.includes(folder.path)" @change="toggleFolderSelection(folder.path)" />
+                  </td>
+                  <td>
+                    <div class="file-row-name" :title="folder.name">
+                      <i class="fa fa-folder file-row-icon" style="color: #f59e0b;"></i>
+                      <span class="file-name-text">{{ folder.name }}</span>
+                    </div>
+                  </td>
+                  <td style="text-align: center;">{{ folder.mtime ? formatDate(folder.mtime) : '-' }}</td>
+                  <td style="text-align: center;">文件夹</td>
+                  <td style="text-align: center;">-</td>
+                  <td v-if="!isAdmin" style="text-align: center;" @click.stop>
+                    <div class="file-row-actions" style="justify-content: center;">
+                      <button class="action-icon-btn" title="重命名" @click="openRenameModal('folder', folder)" v-if="canDelete">
+                        <i class="fa fa-edit"></i>
+                      </button>
+                      <button class="action-icon-btn delete" title="删除" @click="deleteFolder(folder.path)" v-if="canDelete">
+                        <i class="fa fa-trash"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                
+                <!-- 文件行 -->
+                <tr v-for="file in files" :key="'file-' + file.id" @click="previewFile(file)" style="cursor: pointer;">
+                  <td v-if="isBatchMode && !isAdmin" style="text-align: center;" @click.stop>
+                    <input type="checkbox" class="select-all-checkbox" :checked="selectedFiles.includes(file.id)" @change="toggleFileSelection(file.id)" />
+                  </td>
+                  <td>
+                    <div class="file-row-name" :title="file.fileName">
+                      <i :class="getFileIcon(file.fileName) + ' file-row-icon'"></i>
+                      <span class="file-name-text">{{ file.fileName }}</span>
+                    </div>
+                  </td>
+                  <td style="text-align: center;">{{ formatDate(file.updatedAt || file.createdAt) }}</td>
+                  <td style="text-align: center;">{{ getFileTypeName(file.fileType) }}</td>
+                  <td style="text-align: center;">{{ formatFileSize(file.fileSize) }}</td>
+                  <td v-if="!isAdmin" style="text-align: center;" @click.stop>
+                    <div class="file-row-actions" style="justify-content: center;">
+                      <button class="action-icon-btn" title="预览" @click="previewFile(file)">
+                        <i class="fa fa-eye"></i>
+                      </button>
+                      <button class="action-icon-btn" title="下载" @click="downloadFile(file.id)">
+                        <i class="fa fa-download"></i>
+                      </button>
+                      <button class="action-icon-btn" title="重命名" @click="openRenameModal('file', file)" v-if="canDelete">
+                        <i class="fa fa-edit"></i>
+                      </button>
+                      <button class="action-icon-btn delete" title="删除" @click="deleteFile(file.id)" v-if="canDelete">
+                        <i class="fa fa-trash"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 分页控件 -->
+        <div class="pagination" v-if="selectedFirstFolder && pagination.totalPages > 1">
+          <button class="pagination-btn" @click="goToPage(1)" :disabled="pagination.page === 1">
+            <i class="fa fa-angles-left"></i>
+          </button>
+          <button class="pagination-btn" @click="goToPage(pagination.page - 1)" :disabled="pagination.page === 1">
+            <i class="fa fa-angle-left"></i>
+          </button>
+          
+          <template v-for="p in pageNumbers" :key="p">
+            <button v-if="p !== '...'" class="pagination-btn" :class="{active: p === pagination.page}" @click="goToPage(p)">
+              {{ p }}
+            </button>
+            <span v-else class="pagination-info">...</span>
+          </template>
+          
+          <button class="pagination-btn" @click="goToPage(pagination.page + 1)" :disabled="pagination.page === pagination.totalPages">
+            <i class="fa fa-angle-right"></i>
+          </button>
+          <button class="pagination-btn" @click="goToPage(pagination.totalPages)" :disabled="pagination.page === pagination.totalPages">
+            <i class="fa fa-angles-right"></i>
+          </button>
+          
+          <span class="pagination-info">
+            第 {{ pagination.page }} / {{ pagination.totalPages }} 页，共 {{ pagination.total }} 项
+          </span>
+        </div>
+      </div>
+
+      <!-- 上传弹窗 -->
+      <div class="upload-modal" v-if="showUploadModal" @click.self="closeUploadModal">
+          <div class="upload-modal-content">
+            <div class="upload-modal-header">
+              <div class="upload-modal-title">上传文件</div>
+              <button class="close-modal-btn" @click="closeUploadModal">×</button>
+            </div>
+            
+            <!-- 文件类型选择 -->
+            <div style="margin-bottom: 20px;">
+              <label style="display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; color: #374151;">
+                文件类型
+              </label>
+              <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 12px; border: 2px solid #e5e7eb; border-radius: 6px; transition: all 0.2s;"
+                       :style="uploadFileType === 'image' ? 'border-color: #3b82f6; background: #eff6ff;' : ''"
+                       @click="uploadFileType = 'image'">
+                  <input type="radio" name="fileType" value="image" v-model="uploadFileType" style="margin: 0;">
+                  <i class="fa fa-image" style="color: #ec4899;"></i>
+                  <span style="font-size: 13px;">图片</span>
+                </label>
+
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 12px; border: 2px solid #e5e7eb; border-radius: 6px; transition: all 0.2s;"
+                       :style="uploadFileType === 'video' ? 'border-color: #3b82f6; background: #eff6ff;' : ''"
+                       @click="uploadFileType = 'video'">
+                  <input type="radio" name="fileType" value="video" v-model="uploadFileType" style="margin: 0;">
+                  <i class="fa fa-video" style="color: #8b5cf6;"></i>
+                  <span style="font-size: 13px;">视频</span>
+                </label>
+
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 12px; border: 2px solid #e5e7eb; border-radius: 6px; transition: all 0.2s;"
+                       :style="uploadFileType === 'audio' ? 'border-color: #3b82f6; background: #eff6ff;' : ''"
+                       @click="uploadFileType = 'audio'">
+                  <input type="radio" name="fileType" value="audio" v-model="uploadFileType" style="margin: 0;">
+                  <i class="fa fa-music" style="color: #10b981;"></i>
+                  <span style="font-size: 13px;">音频</span>
+                </label>
+
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 12px; border: 2px solid #e5e7eb; border-radius: 6px; transition: all 0.2s;"
+                       :style="uploadFileType === 'document' ? 'border-color: #3b82f6; background: #eff6ff;' : ''"
+                       @click="uploadFileType = 'document'">
+                  <input type="radio" name="fileType" value="document" v-model="uploadFileType" style="margin: 0;">
+                  <i class="fa fa-file-alt" style="color: #3b82f6;"></i>
+                  <span style="font-size: 13px;">文档</span>
+                </label>
+
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 12px; border: 2px solid #e5e7eb; border-radius: 6px; transition: all 0.2s;"
+                       :style="uploadFileType === 'cad' ? 'border-color: #3b82f6; background: #eff6ff;' : ''"
+                       @click="uploadFileType = 'cad'">
+                  <input type="radio" name="fileType" value="cad" v-model="uploadFileType" style="margin: 0;">
+                  <i class="fa fa-drafting-compass" style="color: #f59e0b;"></i>
+                  <span style="font-size: 13px;">CAD</span>
+                </label>
+
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 8px 12px; border: 2px solid #e5e7eb; border-radius: 6px; transition: all 0.2s;"
+                       :style="uploadFileType === 'mixed' ? 'border-color: #3b82f6; background: #eff6ff;' : ''"
+                       @click="uploadFileType = 'mixed'">
+                  <input type="radio" name="fileType" value="mixed" v-model="uploadFileType" style="margin: 0;">
+                  <i class="fa fa-layer-group" style="color: #6366f1;"></i>
+                  <span style="font-size: 13px;">混合</span>
+                </label>
+              </div>
+              <div style="font-size: 12px; color: #9ca3af; margin-top: 6px;">
+                <span v-if="uploadFileType === 'image'">支持: jpg, jpeg, png, gif</span>
+                <span v-else-if="uploadFileType === 'video'">支持: mp4, avi</span>
+                <span v-else-if="uploadFileType === 'audio'">支持: mp3, wav</span>
+                <span v-else-if="uploadFileType === 'document'">支持: doc, docx, pdf, txt, xls, xlsx</span>
+                <span v-else-if="uploadFileType === 'cad'">支持: dwg, dxf</span>
+                <span v-else-if="uploadFileType === 'mixed'">支持所有类型: 图片/视频/音频/文档/CAD，系统自动识别</span>
+              </div>
+            </div>
+            
+            <div class="upload-area" 
+                 @dragover.prevent="handleDragOver" 
+                 @dragleave.prevent="handleDragLeave" 
+                 @drop.prevent="handleDrop"
+                 :class="{dragging: isDragging}"
+                 style="min-height: 100px; padding: 20px;">
+              <label class="upload-label" for="file-input" style="font-size: 13px;">
+                <i class="fa fa-cloud-upload-alt" style="font-size: 28px;"></i>
+                <div style="margin-top: 8px;">点击选择或拖拽文件</div>
+                <div style="font-size: 11px; color: #9ca3af; margin-top: 4px;">按住Ctrl批量上传</div>
+              </label>
+              <input id="file-input" type="file" multiple :accept="getAcceptTypes()" @change="handleFileSelect" />
+            </div>
+
+            <div v-if="selectedFiles.length > 0" style="margin-bottom: 20px; max-height: 400px; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; background: #fafbfc;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <div style="font-size: 14px; font-weight: 500; color: #374151;">
+                  已选择 {{ selectedFiles.length }} 个文件
+                </div>
+                <button 
+                  v-if="(uploadFileType === 'video' || uploadFileType === 'image' || uploadFileType === 'audio' || uploadFileType === 'document' || uploadFileType === 'mixed') && selectedFiles.length > 0"
+                  @click="generateAllDescriptions"
+                  :disabled="generatingDescription"
+                  style="padding: 6px 14px; background: #8b5cf6; color: white; border: none; border-radius: 6px; font-size: 12px; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 6px;"
+                  :style="generatingDescription ? 'opacity: 0.6; cursor: not-allowed;' : ''">
+                  <i :class="generatingDescription ? 'fa fa-spinner fa-spin' : 'fa fa-magic'"></i>
+                  {{ generatingDescription ? 'AI生成中...' : 'AI批量生成全部' }}
+                </button>
+              </div>
+              
+              <!-- 每个文件独立的描述框和生成按钮 -->
+              <div v-for="(file, index) in selectedFiles" :key="index" style="margin-bottom: 8px; padding: 8px; background: white; border: 1px solid #e5e7eb; border-radius: 6px; display: flex; flex-direction: column; height: 140px;">
+                <!-- 文件名和AI按钮 -->
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; flex-shrink: 0;">
+                  <div style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;">
+                    <i class="fa fa-file" style="color: #6b7280; font-size: 12px; flex-shrink: 0;"></i>
+                    <span style="font-weight: 500; color: #374151; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" :title="file.name">{{ file.name }}</span>
+                  </div>
+                  <button 
+                    v-if="shouldShowAIButton(file)"
+                    @click="generateSingleDescription(index)"
+                    :disabled="generatingDescription"
+                    style="padding: 4px 10px; background: #10b981; color: white; border: none; border-radius: 4px; font-size: 11px; cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 4px; flex-shrink: 0;"
+                    :style="generatingDescription ? 'opacity: 0.6; cursor: not-allowed;' : ''">
+                    <i :class="generatingDescription ? 'fa fa-spinner fa-spin' : 'fa fa-magic'" style="font-size: 10px;"></i>
+                    <span>AI生成</span>
+                  </button>
+                </div>
+                <!-- 描述输入框容器 -->
+                <div style="position: relative; flex: 1; display: flex; flex-direction: column;">
+                  <textarea 
+                    v-model="fileDescriptions[index]" 
+                    placeholder="输入描述或点击右上角AI生成" 
+                    style="width: 100%; height: 100%; padding: 6px 6px 20px 6px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 12px; resize: none; font-family: inherit; line-height: 1.5; box-sizing: border-box; overflow-y: auto;" 
+                    maxlength="800"></textarea>
+                  <div style="position: absolute; bottom: 4px; right: 8px; font-size: 10px; color: #9ca3af; background: white; padding: 0 2px;">{{ (fileDescriptions[index] || '').length }}/800</div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="uploadProgress" style="margin-bottom: 15px; padding: 10px; background: #f0f9ff; border-radius: 6px; font-size: 14px; color: #1e40af;">
+              <i class="fa fa-spinner fa-spin"></i> {{ uploadProgress }}
+            </div>
+
+            <div style="display: flex; gap: 10px;">
+              <button class="upload-submit-btn" @click="submitUpload" :disabled="selectedFiles.length === 0 || uploading" style="flex: 1;">
+                {{ uploading ? '上传中...' : '上传到当前目录' }}
+              </button>
+              <button class="upload-submit-btn" @click="requestRecommendation" :disabled="selectedFiles.length === 0 || uploading" style="flex: 1; background: #10b981;">
+                系统推荐目录
+              </button>
+            </div>
+
+            <div class="error-message" v-if="uploadError">{{ uploadError }}</div>
+            <div class="success-message" v-if="uploadSuccess">{{ uploadSuccess }}</div>
+          </div>
+        </div>
+
+      <!-- 创建文件夹弹窗 -->
+      <div class="upload-modal" v-if="showCreateFolderModal" @click.self="closeCreateFolderModal">
+          <div class="upload-modal-content">
+            <div class="upload-modal-header">
+              <div class="upload-modal-title">新建文件夹</div>
+              <button class="close-modal-btn" @click="closeCreateFolderModal">×</button>
+            </div>
+            
+            <div style="margin-bottom: 20px;">
+              <label style="display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; color: #374151;">
+                文件夹名称
+              </label>
+              <input v-model="newFolderName" type="text" placeholder="请输入文件夹名称" 
+                     style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;"
+                     @keyup.enter="submitCreateFolder" />
+            </div>
+
+            <button class="upload-submit-btn" @click="submitCreateFolder" :disabled="!newFolderName || creatingFolder">
+              {{ creatingFolder ? '创建中...' : '确认创建' }}
+            </button>
+
+            <div class="error-message" v-if="createFolderError">{{ createFolderError }}</div>
+            <div class="success-message" v-if="createFolderSuccess">{{ createFolderSuccess }}</div>
+          </div>
+        </div>
+
+      <!-- 创建一级文件夹弹窗 -->
+      <div class="upload-modal" v-if="showCreateFirstLevelFolderModal" @click.self="closeCreateFirstLevelFolderModal">
+          <div class="upload-modal-content">
+            <div class="upload-modal-header">
+              <div class="upload-modal-title">新建一级文件夹</div>
+              <button class="close-modal-btn" @click="closeCreateFirstLevelFolderModal">×</button>
+            </div>
+            
+            <div style="margin-bottom: 20px;">
+              <label style="display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; color: #374151;">
+                文件夹名称
+              </label>
+              <input v-model="newFolderName" type="text" placeholder="请输入文件夹名称" 
+                     style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;"
+                     @keyup.enter="submitCreateFirstLevelFolder" />
+            </div>
+
+            <button class="upload-submit-btn" @click="submitCreateFirstLevelFolder" :disabled="!newFolderName || creatingFolder">
+              {{ creatingFolder ? '创建中...' : '确认创建' }}
+            </button>
+
+            <div class="error-message" v-if="createFolderError">{{ createFolderError }}</div>
+            <div class="success-message" v-if="createFolderSuccess">{{ createFolderSuccess }}</div>
+          </div>
+        </div>
+
+      <!-- 重命名弹窗 -->
+      <div class="upload-modal" v-if="showRenameModal" @click.self="closeRenameModal">
+          <div class="upload-modal-content">
+            <div class="upload-modal-header">
+              <div class="upload-modal-title">重命名</div>
+              <button class="close-modal-btn" @click="closeRenameModal">×</button>
+            </div>
+            
+            <div style="margin-bottom: 20px;">
+              <label style="display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; color: #374151;">
+                新名称
+              </label>
+              <input v-model="renameName" type="text" placeholder="请输入新名称" 
+                     style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;"
+                     @keyup.enter="submitRename" />
+            </div>
+
+            <button class="upload-submit-btn" @click="submitRename" :disabled="!renameName || renaming">
+              {{ renaming ? '处理中...' : '确认' }}
+            </button>
+
+            <div class="error-message" v-if="renameError">{{ renameError }}</div>
+            <div class="success-message" v-if="renameSuccess">{{ renameSuccess }}</div>
+          </div>
+        </div>
+
+      <!-- 推荐目录确认弹窗（每个文件独立推荐） -->
+      <div class="upload-modal" v-if="showRecommendModal" @click.self="closeRecommendModal">
+        <div class="upload-modal-content" style="max-width: 1200px; width: 95vw; max-height: 85vh; overflow-y: auto;">
+          <div class="upload-modal-header">
+            <h3>确认上传目录</h3>
+            <button @click="closeRecommendModal">×</button>
+          </div>
+          
+          <div v-if="loadingRecommendations" style="text-align: center; padding: 40px; color: #6b7280;">
+            <i class="fa fa-spinner fa-spin" style="font-size: 24px; margin-bottom: 10px;"></i>
+            <div style="font-size: 16px; font-weight: 500; margin-bottom: 8px;">正在分析文件...</div>
+            <div style="font-size: 13px; color: #9ca3af;">
+              根据文件名、描述和内容智能推荐目录<br/>
+              请稍候，可能需要几秒到几十秒
+            </div>
+          </div>
+          
+          <div v-else>
+            <!-- 文件列表，每个文件显示推荐路径 + 更改按钮 -->
+            <div style="margin-bottom: 15px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <label style="color: #374151; font-weight: 600; font-size: 15px;">文件列表 ({{ filePlans.length }} 个)</label>
+                <span style="font-size: 12px; color: #6b7280;">系统已智能推荐上传路径，点击"更改"可修改</span>
+              </div>
+              
+              <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                <thead>
+                  <tr style="background: linear-gradient(90deg, #f3f4f6, #e0e7ff);">
+                    <th style="padding: 12px 10px; text-align: left; border-bottom: 2px solid #d1d5db; width: 25%;">文件名</th>
+                    <th style="padding: 12px 10px; text-align: left; border-bottom: 2px solid #d1d5db; width: 35%;">文件描述</th>
+                    <th style="padding: 12px 10px; text-align: left; border-bottom: 2px solid #d1d5db; width: 30%;">推荐上传路径</th>
+                    <th style="padding: 12px 10px; text-align: center; border-bottom: 2px solid #d1d5db; width: 10%;">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(plan, idx) in filePlans" :key="idx" style="border-bottom: 1px solid #f3f4f6;" :style="{ background: idx % 2 === 0 ? '#fff' : '#fafbfc' }">
+                    <td style="padding: 12px 10px; color: #374151;">
+                      <div style="display: flex; align-items: center; gap: 8px;">
+                        <i class="fa fa-file" style="color: #6b7280; font-size: 14px;"></i>
+                        <span :title="plan.original_name" style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; font-weight: 500;">{{ plan.original_name }}</span>
+                      </div>
+                      <div v-if="plan.warning" style="font-size: 11px; color: #f59e0b; margin-top: 4px; margin-left: 22px;">
+                        <i class="fa fa-exclamation-triangle"></i> {{ plan.warning }}
+                      </div>
+                    </td>
+                    <td style="padding: 12px 10px; color: #6b7280; font-size: 12px;">
+                      <div :title="plan.file_description" style="max-height: 60px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical;">
+                        {{ plan.file_description || '无描述' }}
+                      </div>
+                    </td>
+                    <td style="padding: 12px 10px;">
+                      <div style="display: flex; align-items: center; gap: 6px;">
+                        <i class="fa fa-folder-open" style="color: #10b981; font-size: 14px;"></i>
+                        <span style="color: #059669; font-weight: 500; font-size: 12px;">{{ getDisplayPath(plan.suggested_path) }}</span>
+                      </div>
+                    </td>
+                    <td style="padding: 12px 10px; text-align: center;">
+                      <button @click="openPathChangeModal(idx)" style="background: #3b82f6; color: #fff; border: none; border-radius: 6px; padding: 6px 14px; font-size: 12px; cursor: pointer; transition: background 0.2s;" 
+                              onmouseover="this.style.background='#2563eb'" onmouseout="this.style.background='#3b82f6'">
+                        <i class="fa fa-edit" style="margin-right: 4px;"></i>更改
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            
+            <div style="font-size: 12px; color: #6b7280; margin-bottom: 15px; padding: 12px; background: #f0fdf4; border-radius: 8px; border: 1px solid #bbf7d0;">
+              <i class="fa fa-info-circle" style="margin-right: 8px; color: #10b981;"></i>
+              说明：系统已根据文件名智能推荐上传路径。如需修改，请点击对应文件的"更改"按钮。
+            </div>
+            
+            <div style="display: flex; gap: 12px; justify-content: flex-end;">
+              <button @click="closeRecommendModal" style="background: #f3f4f6; color: #374151; border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 20px; font-size: 14px; cursor: pointer;">
+                取消
+              </button>
+              <button class="upload-submit-btn" @click="confirmUploadToRecommended" :disabled="uploading" style="border-radius: 8px; padding: 10px 24px; font-size: 14px;">
+                {{ uploading ? uploadProgress : '确认上传' }}
+              </button>
+            </div>
+            
+            <div class="error-message" v-if="recommendError">{{ recommendError }}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 路径更改弹窗 -->
+      <div class="upload-modal" v-if="showPathChangeModal" @click.self="closePathChangeModal" style="z-index: 1100;">
+        <div class="upload-modal-content" style="max-width: 600px;">
+          <div class="upload-modal-header">
+            <h3>更改上传路径</h3>
+            <button @click="closePathChangeModal">×</button>
+          </div>
+          
+          <div style="padding: 5px 0;">
+            <div style="margin-bottom: 15px; padding: 10px; background: #f9fafb; border-radius: 8px;">
+              <div style="font-size: 12px; color: #6b7280; margin-bottom: 4px;">当前文件</div>
+              <div style="font-weight: 600; color: #374151;">{{ currentEditingPlan ? currentEditingPlan.original_name : '' }}</div>
+            </div>
+            
+            <div style="margin-bottom: 15px;">
+              <label style="display: block; margin-bottom: 8px; font-weight: 500; color: #374151;">选择目标目录</label>
+              <select v-model="newSelectedPath" style="width: 100%; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px;">
+                <option v-for="folder in allFolders" :key="folder.path" :value="folder.path">
+                  {{ folder.displayName }}
+                </option>
+              </select>
+            </div>
+            
+            <div style="display: flex; gap: 12px; justify-content: flex-end;">
+              <button @click="closePathChangeModal" style="background: #f3f4f6; color: #374151; border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 20px; font-size: 14px; cursor: pointer;">
+                取消
+              </button>
+              <button @click="confirmPathChange" style="background: #10b981; color: #fff; border: none; border-radius: 8px; padding: 10px 20px; font-size: 14px; cursor: pointer;">
+                确认更改
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 重名文件确认弹窗 -->
+      <div class="upload-modal" v-if="showDuplicateModal" @click.self="closeDuplicateModal" style="z-index: 1200;">
+        <div class="upload-modal-content duplicate-modal-content">
+          <div class="upload-modal-header duplicate-modal-header">
+            <div class="duplicate-modal-title">
+              <i class="fa fa-exclamation-triangle"></i>
+              文件名冲突
+            </div>
+            <button class="close-modal-btn" @click="closeDuplicateModal" title="关闭">×</button>
+          </div>
+
+          <div class="duplicate-modal-body">
+            <div class="duplicate-warning">
+              <div class="duplicate-warning-label">已存在同名文件</div>
+              <div class="duplicate-file-name">{{ duplicateFileInfo ? duplicateFileInfo.fileName : '' }}</div>
+              <div class="duplicate-warning-hint">请选择覆盖或跳过当前文件。</div>
+            </div>
+
+            <div class="duplicate-actions">
+              <button class="upload-submit-btn duplicate-btn duplicate-btn-overwrite" @click="handleOverwrite">
+                覆盖上传
+              </button>
+              <button class="upload-submit-btn duplicate-btn duplicate-btn-skip" @click="handleSkip">
+                跳过此文件
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 文件预览模态框 -->
+      <div class="preview-modal" v-if="showPreviewModal" @click.self="closePreview">
+          <div class="preview-content" style="max-height: 90vh; overflow: auto;">
+            <div class="preview-header">
+              <div class="preview-title">{{ currentPreviewFile.fileName }}</div>
+              <button class="preview-close" @click="closePreview">×</button>
+            </div>
+            <div v-if="currentPreviewFile.folderPath" style="padding: 8px 20px; background: #f9fafb; border-bottom: 1px solid #e5e7eb; font-size: 13px; color: #6b7280;">
+              <i class="fa fa-folder-open" style="margin-right: 6px;"></i>
+              路径: {{ currentPreviewFile.folderPath }}
+            </div>
+            <div class="preview-body">
+              <!-- 图片预览 -->
+              <img v-if="previewType === 'image'" :src="previewUrl" :alt="currentPreviewFile.fileName" />
+              
+              <!-- 视频预览 -->
+              <video v-else-if="previewType === 'video'" :src="previewUrl" controls autoplay>
+                您的浏览器不支持视频播放
+              </video>
+              
+              <!-- PDF预览 -->
+              <iframe v-else-if="previewType === 'pdf'" :src="previewUrl"></iframe>
+              
+              <!-- 文本预览 -->
+              <pre v-else-if="previewType === 'text'">{{ previewContent }}</pre>
+              
+              <!-- 不支持的格式 -->
+              <div v-else class="preview-unsupported">
+                <i class="fa fa-file"></i>
+                <div style="font-size: 18px; margin-bottom: 10px;">该文件类型暂不支持在线预览</div>
+                <div style="font-size: 14px;">请下载后查看</div>
+                <button class="upload-btn" style="margin-top: 20px;" @click="downloadFile(currentPreviewFile.id)">
+                  <i class="fa fa-download"></i> 下载文件
+                </button>
+              </div>
+            </div>
+            <div v-if="currentPreviewFile.description" style="padding: 8px 20px; background: #f9fafb; border-top: 1px solid #e5e7eb; font-size: 13px; color: #6b7280;">
+              <i class="fa fa-align-left" style="margin-right: 6px;"></i>
+              描述: {{ currentPreviewFile.description }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+    {% endraw %}
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data() {
+        return {
+          user: null,
+          searchKeyword: '',
+          selectedFirstFolder: '',
+          firstLevelFolders: [],
+          currentPath: '',
+          folders: [],
+          files: [],
+          isBatchMode: false,
+          selectedFolders: [],
+          showUploadModal: false,
+          selectedFiles: [],
+          uploadFileType: 'image',
+          uploadDescription: '',
+          isDragging: false,
+          generatingDescription: false,
+          uploading: false,
+          uploadError: '',
+          uploadSuccess: '',
+          uploadProgress: '',
+          showCreateFolderModal: false,
+          showCreateFirstLevelFolderModal: false,
+          newFolderName: '',
+          creatingFolder: false,
+          createFolderError: '',
+          createFolderSuccess: '',
+          showRenameModal: false,
+          renameType: '',
+          renameItem: null,
+          renameName: '',
+          renaming: false,
+          renameError: '',
+          renameSuccess: '',
+          showPreviewModal: false,
+          currentPreviewFile: {},
+          previewType: '',
+          previewUrl: '',
+          previewContent: '',
+          showRecommendModal: false,
+          recommendations: [],
+          selectedTargetPath: '',
+          loadingRecommendations: false,
+          recommendError: '',
+          allFolders: [],
+          filePlans: [],  // 每个文件的独立推荐计划（仿照检查文件逻辑）
+          showPathChangeModal: false,  // 路径更改弹窗
+          currentEditingPlanIndex: -1,  // 当前编辑的文件索引
+          newSelectedPath: '',  // 新选择的路径
+          autoGeneratedDescription: '',  // 保存系统生成的描述，不显示给用户
+          tempFiles: [],  // 保存临时文件信息
+          fileDescriptions: [],  // 每个文件独立的描述
+          showDuplicateModal: false,
+          duplicateFileInfo: null,
+          pendingUploadData: null,
+          pendingTempFileData: null,  // 保存待处理的临时文件数据
+          hasDuplicateFile: false,  // 标记是否遇到重名文件（防止提前关闭弹窗）
+          pagination: {
+            page: 1,
+            pageSize: 18,
+            total: 0,
+            totalPages: 1
+          }
+        };
+      },
+      computed: {
+        isAdmin() {
+          return this.user && this.user.role === 'admin';
+        },
+        canUpload() {
+          return this.user && (this.user.role === 'uploader' || this.user.role === 'check_admin' || this.user.role === 'mine_admin');
+        },
+        canDelete() {
+          return this.user && (this.user.role === 'uploader' || this.user.role === 'check_admin' || this.user.role === 'mine_admin');
+        },
+        subPathParts() {
+          if (!this.currentPath || !this.selectedFirstFolder) return [];
+          const fullPath = this.currentPath;
+          const afterFirst = fullPath.substring(this.selectedFirstFolder.length + 1);
+          return afterFirst ? afterFirst.split('/').filter(p => p) : [];
+        },
+        isAllSelected() {
+          const totalItems = this.folders.length + this.files.length;
+          const selectedItems = this.selectedFolders.length + this.selectedFiles.length;
+          return totalItems > 0 && selectedItems === totalItems;
+        },
+        pageNumbers() {
+          const current = this.pagination.page;
+          const total = this.pagination.totalPages;
+          const pages = [];
+          
+          if (total <= 7) {
+            for (let i = 1; i <= total; i++) {
+              pages.push(i);
+            }
+          } else {
+            if (current <= 4) {
+              for (let i = 1; i <= 5; i++) pages.push(i);
+              pages.push('...');
+              pages.push(total);
+            } else if (current >= total - 3) {
+              pages.push(1);
+              pages.push('...');
+              for (let i = total - 4; i <= total; i++) pages.push(i);
+            } else {
+              pages.push(1);
+              pages.push('...');
+              for (let i = current - 1; i <= current + 1; i++) pages.push(i);
+              pages.push('...');
+              pages.push(total);
+            }
+          }
+          
+          return pages;
+        },
+        // 获取当前正在编辑的plan（用于路径更改弹窗）
+        currentEditingPlan() {
+          if (this.currentEditingPlanIndex >= 0 && this.currentEditingPlanIndex < this.filePlans.length) {
+            return this.filePlans[this.currentEditingPlanIndex];
+          }
+          return null;
+        }
+      },
+      methods: {
+        shouldShowAIButton(file) {
+          // CAD文件不显示AI按钮
+          if (this.uploadFileType === 'cad') return false;
+          
+          // 非混合模式，按照原逻辑判断
+          if (this.uploadFileType !== 'mixed') {
+            return this.uploadFileType === 'video' || this.uploadFileType === 'image' || 
+                   this.uploadFileType === 'audio' || this.uploadFileType === 'document';
+          }
+          
+          // 混合模式：根据文件扩展名判断
+          const fileName = file.name || '';
+          const ext = fileName.split('.').pop().toLowerCase();
+          
+          // CAD文件不支持AI
+          if (ext === 'dwg' || ext === 'dxf') return false;
+          
+          // 支持AI的文件类型
+          const aiSupportedExts = ['jpg', 'jpeg', 'png', 'gif', 'mp4', 'avi', 'mp3', 'wav', 
+                                   'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx'];
+          return aiSupportedExts.includes(ext);
+        },
+        roleLabel(role) {
+          const labels = {
+            'admin': '系统管理员',
+            'mine_admin': '矿井管理员',
+            'check_admin': '检查管理员',
+            'uploader': '文件上传员'
+          };
+          return labels[role] || role;
+        },
+        selectFirstLevelFolder(folderPath) {
+          this.selectedFirstFolder = folderPath;
+          this.currentPath = folderPath;
+          this.searchKeyword = '';  // 清空搜索框
+          this.loadFiles();
+        },
+        navigateToFolder(path) {
+          this.currentPath = path;
+          this.searchKeyword = '';  // 清空搜索框
+          this.exitBatchMode();
+          this.loadFiles();
+        },
+        enterBatchMode() {
+          this.isBatchMode = true;
+          this.clearSelection();
+        },
+        exitBatchMode() {
+          this.isBatchMode = false;
+          this.clearSelection();
+        },
+        toggleFileSelection(fileId) {
+          const index = this.selectedFiles.indexOf(fileId);
+          if (index > -1) {
+            this.selectedFiles.splice(index, 1);
+          } else {
+            this.selectedFiles.push(fileId);
+          }
+        },
+        toggleFolderSelection(folderPath) {
+          const index = this.selectedFolders.indexOf(folderPath);
+          if (index > -1) {
+            this.selectedFolders.splice(index, 1);
+          } else {
+            this.selectedFolders.push(folderPath);
+          }
+        },
+        toggleSelectAll() {
+          if (this.isAllSelected) {
+            this.clearSelection();
+          } else {
+            this.selectedFiles = this.files.map(f => f.id);
+            this.selectedFolders = this.folders.map(f => f.path);
+          }
+        },
+        clearSelection() {
+          this.selectedFiles = [];
+          this.selectedFolders = [];
+        },
+        async batchDelete() {
+          const totalCount = this.selectedFiles.length + this.selectedFolders.length;
+          if (!confirm(`确定要删除选中的 ${totalCount} 项吗？此操作不可恢复！`)) return;
+          
+          let successCount = 0;
+          let failCount = 0;
+          
+          // 删除文件
+          for (const fileId of this.selectedFiles) {
+            try {
+              const res = await fetch(`/api/cabinet/files/${fileId}`, {
+                method: 'DELETE'
+              });
+              const data = await res.json();
+              if (data.success) {
+                successCount++;
+              } else {
+                failCount++;
+              }
+            } catch (err) {
+              failCount++;
+            }
+          }
+          
+          // 删除文件夹
+          for (const folderPath of this.selectedFolders) {
+            try {
+              const res = await fetch('/api/cabinet/folder/delete', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ path: folderPath })
+              });
+              const data = await res.json();
+              if (data.success) {
+                successCount++;
+              } else {
+                failCount++;
+              }
+            } catch (err) {
+              failCount++;
+            }
+          }
+          
+          if (failCount === 0) {
+            alert(`成功删除 ${successCount} 项`);
+          } else {
+            alert(`删除完成：成功 ${successCount} 项，失败 ${failCount} 项`);
+          }
+          
+          this.exitBatchMode();
+          this.loadFiles();
+        },
+        handleSearch() {
+          // 搜索时重置到根目录（一级文件夹）
+          if (this.searchKeyword && this.selectedFirstFolder) {
+            this.currentPath = this.selectedFirstFolder;
+          }
+          this.loadFiles(1);
+        },
+        refreshFiles() {
+          this.searchKeyword = '';
+          this.loadFiles(1);
+        },
+        async loadFiles(page = 1) {
+          try {
+            const pathParam = this.currentPath ? encodeURIComponent(this.currentPath) : '';
+            const keywordParam = this.searchKeyword ? encodeURIComponent(this.searchKeyword) : '';
+            const res = await fetch(`/api/cabinet/files?path=${pathParam}&keyword=${keywordParam}&page=${page}&page_size=${this.pagination.pageSize}`);
+            const data = await res.json();
+            if (data.success) {
+              if (data.firstLevelFolders) {
+                this.firstLevelFolders = data.firstLevelFolders;
+              }
+              // 同步后端返回的 currentPath（搜索时会自动重置为根目录）
+              if (data.currentPath !== undefined) {
+                this.currentPath = data.currentPath;
+              }
+              this.folders = data.folders || [];
+              this.files = data.files || [];
+              if (data.pagination) {
+                this.pagination = data.pagination;
+              }
+            } else {
+              console.error('加载文件列表失败:', data.error);
+            }
+          } catch (err) {
+            console.error('加载文件列表出错:', err);
+          }
+        },
+        goToPage(page) {
+          if (page < 1 || page > this.pagination.totalPages || page === this.pagination.page) return;
+          this.loadFiles(page);
+        },
+        openCreateFolderModal() {
+          this.showCreateFolderModal = true;
+          this.newFolderName = '';
+          this.createFolderError = '';
+          this.createFolderSuccess = '';
+        },
+        closeCreateFolderModal() {
+          this.showCreateFolderModal = false;
+          this.newFolderName = '';
+          this.createFolderError = '';
+          this.createFolderSuccess = '';
+        },
+        async submitCreateFolder() {
+          if (!this.newFolderName) return;
+          
+          this.creatingFolder = true;
+          this.createFolderError = '';
+          this.createFolderSuccess = '';
+          
+          try {
+            const res = await fetch('/api/cabinet/folder/create', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                path: this.currentPath,
+                name: this.newFolderName
+              })
+            });
+            
+            const data = await res.json();
+            
+            if (data.success) {
+              this.createFolderSuccess = data.message;
+              setTimeout(() => {
+                this.closeCreateFolderModal();
+                this.loadFiles();
+              }, 1000);
+            } else {
+              this.createFolderError = data.error || '创建失败';
+            }
+          } catch (err) {
+            this.createFolderError = '创建出错: ' + err.message;
+          } finally {
+            this.creatingFolder = false;
+          }
+        },
+        openCreateFirstLevelFolderModal() {
+          this.showCreateFirstLevelFolderModal = true;
+          this.newFolderName = '';
+          this.createFolderError = '';
+          this.createFolderSuccess = '';
+        },
+        closeCreateFirstLevelFolderModal() {
+          this.showCreateFirstLevelFolderModal = false;
+          this.newFolderName = '';
+          this.createFolderError = '';
+          this.createFolderSuccess = '';
+        },
+        async submitCreateFirstLevelFolder() {
+          if (!this.newFolderName) return;
+          
+          this.creatingFolder = true;
+          this.createFolderError = '';
+          this.createFolderSuccess = '';
+          
+          try {
+            const res = await fetch('/api/cabinet/folder/create', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                path: '',
+                name: this.newFolderName
+              })
+            });
+            
+            const data = await res.json();
+            
+            if (data.success) {
+              this.createFolderSuccess = data.message;
+              setTimeout(() => {
+                this.closeCreateFirstLevelFolderModal();
+                this.loadFiles();
+              }, 1000);
+            } else {
+              this.createFolderError = data.error || '创建失败';
+            }
+          } catch (err) {
+            this.createFolderError = '创建出错: ' + err.message;
+          } finally {
+            this.creatingFolder = false;
+          }
+        },
+        openRenameModal(type, item) {
+          this.showRenameModal = true;
+          this.renameType = type;
+          this.renameItem = item;
+          this.renameName = type === 'file' ? item.fileName : item.name;
+          this.renameError = '';
+          this.renameSuccess = '';
+        },
+        closeRenameModal() {
+          this.showRenameModal = false;
+          this.renameType = '';
+          this.renameItem = null;
+          this.renameName = '';
+          this.renameError = '';
+          this.renameSuccess = '';
+        },
+        async submitRename() {
+          if (!this.renameName) return;
+          
+          this.renaming = true;
+          this.renameError = '';
+          this.renameSuccess = '';
+          
+          try {
+            let url = '';
+            let body = {};
+            
+            if (this.renameType === 'file') {
+              url = '/api/cabinet/file/rename';
+              body = { id: this.renameItem.id, name: this.renameName };
+            } else {
+              url = '/api/cabinet/folder/rename';
+              body = { path: this.renameItem.path, name: this.renameName };
+            }
+            
+            const res = await fetch(url, {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify(body)
+            });
+            
+            const data = await res.json();
+            
+            if (data.success) {
+              this.renameSuccess = data.message;
+              
+              // 如果重命名的是一级文件夹，更新选中状态
+              if (this.renameType === 'folder' && this.renameItem.path === this.selectedFirstFolder) {
+                this.selectedFirstFolder = this.renameName;
+                this.currentPath = this.renameName;
+              }
+              
+              setTimeout(() => {
+                this.closeRenameModal();
+                this.loadFiles();
+              }, 1000);
+            } else {
+              this.renameError = data.error || '重命名失败';
+            }
+          } catch (err) {
+            this.renameError = '重命名出错: ' + err.message;
+          } finally {
+            this.renaming = false;
+          }
+        },
+        openUploadModal() {
+          this.showUploadModal = true;
+          this.selectedFiles = [];
+          this.fileDescriptions = [];  // 清空文件描述
+          this.uploadDescription = '';
+          this.uploadError = '';
+          this.uploadSuccess = '';
+          this.uploadProgress = '';
+        },
+        closeUploadModal() {
+          this.showUploadModal = false;
+          this.selectedFiles = [];
+          this.fileDescriptions = [];  // 清空文件描述
+          this.uploadDescription = '';
+          this.uploadError = '';
+          this.uploadSuccess = '';
+          this.uploadProgress = '';
+          this.autoGeneratedDescription = '';  // 清除自动生成的描述
+        },
+        handleFileSelect(event) {
+          const files = Array.from(event.target.files);
+          if (files.length > 0) {
+            this.selectedFiles = files;
+            // 初始化每个文件的描述为空字符串
+            this.fileDescriptions = new Array(files.length).fill('');
+            this.uploadError = '';
+          }
+        },
+        handleDragOver(event) {
+          this.isDragging = true;
+        },
+        handleDragLeave(event) {
+          this.isDragging = false;
+        },
+        handleDrop(event) {
+          this.isDragging = false;
+          const files = Array.from(event.dataTransfer.files);
+          if (files.length > 0) {
+            // 根据当前选择的文件类型过滤文件
+            const acceptedFiles = this.filterFilesByType(files);
+            if (acceptedFiles.length > 0) {
+              this.selectedFiles = acceptedFiles;
+              // 初始化每个文件的描述为空字符串
+              this.fileDescriptions = new Array(acceptedFiles.length).fill('');
+              this.uploadError = '';
+              if (acceptedFiles.length < files.length) {
+                this.uploadError = `已过滤掉 ${files.length - acceptedFiles.length} 个不符合当前类型的文件`;
+              }
+            } else {
+              this.uploadError = '没有符合当前文件类型的文件';
+            }
+          }
+        },
+        filterFilesByType(files) {
+          const acceptTypes = this.getAcceptTypes().split(',').map(t => t.trim().toLowerCase());
+          return files.filter(file => {
+            const ext = '.' + file.name.split('.').pop().toLowerCase();
+            return acceptTypes.includes(ext) || acceptTypes.includes('*');
+          });
+        },
+        // 单个文件生成描述
+        async generateSingleDescription(fileIndex) {
+          if (!this.selectedFiles[fileIndex]) {
+            this.uploadError = '文件不存在';
+            return;
+          }
+          
+          const file = this.selectedFiles[fileIndex];
+          const fileType = this.uploadFileType;
+          const ext = file.name.split('.').pop().toLowerCase();
+          
+          // 检查文件类型是否支持AI生成
+          const aiSupportedExts = ['jpg', 'jpeg', 'png', 'gif', 'mp4', 'avi', 'mp3', 'wav', 'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx'];
+          if (!aiSupportedExts.includes(ext)) {
+            this.uploadError = '此文件类型不支持AI描述生成（CAD文件不支持）';
+            return;
+          }
+          
+          this.generatingDescription = true;
+          this.uploadError = '';
+          
+          try {
+            const formData = new FormData();
+            formData.append('files', file);
+            formData.append('fileType', fileType);
+            formData.append('isBatch', 'false');
+            
+            const response = await fetch('/api/cabinet/generate-description', {
+              method: 'POST',
+              body: formData
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+              // 更新对应文件的描述
+              this.fileDescriptions[fileIndex] = result.description;
+              this.uploadSuccess = 'AI描述生成成功！';
+              setTimeout(() => { this.uploadSuccess = ''; }, 3000);
+            } else {
+              this.uploadError = result.error || 'AI描述生成失败';
+            }
+          } catch (error) {
+            console.error('生成描述失败:', error);
+            this.uploadError = 'AI描述生成失败: ' + error.message;
+          } finally {
+            this.generatingDescription = false;
+          }
+        },
+        // 批量生成所有文件的描述
+        async generateAllDescriptions() {
+          if (this.selectedFiles.length === 0) {
+            this.uploadError = '请先选择文件';
+            return;
+          }
+          
+          const fileType = this.uploadFileType;
+          
+          if (!['video', 'image', 'audio', 'document', 'mixed'].includes(fileType)) {
+            this.uploadError = 'AI描述生成仅支持视频、图片、音频、文档文件';
+            return;
+          }
+          
+          this.generatingDescription = true;
+          this.uploadError = '';
+          
+          try {
+            // 筛选支持AI描述的文件
+            const aiSupportedExts = ['jpg', 'jpeg', 'png', 'gif', 'mp4', 'avi', 'mp3', 'wav', 'doc', 'docx', 'pdf', 'txt', 'xls', 'xlsx'];
+            const processResults = [];
+            
+            // 逐个处理每个文件
+            for (let i = 0; i < this.selectedFiles.length; i++) {
+              const file = this.selectedFiles[i];
+              const ext = file.name.split('.').pop().toLowerCase();
+              
+              // 跳过不支持的文件类型
+              if (fileType === 'mixed' && !aiSupportedExts.includes(ext)) {
+                continue;
+              }
+              
+              if (!aiSupportedExts.includes(ext)) {
+                continue;
+              }
+              
+              try {
+                const formData = new FormData();
+                formData.append('files', file);
+                formData.append('fileType', fileType);
+                formData.append('isBatch', 'false');
+                
+                const response = await fetch('/api/cabinet/generate-description', {
+                  method: 'POST',
+                  body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                  this.fileDescriptions[i] = result.description;
+                  processResults.push({ index: i, success: true });
+                } else {
+                  processResults.push({ index: i, success: false });
+                }
+              } catch (error) {
+                console.error(`生成文件 ${file.name} 描述失败:`, error);
+                processResults.push({ index: i, success: false });
+              }
+            }
+            
+            const successCount = processResults.filter(r => r.success).length;
+            if (successCount > 0) {
+              this.uploadSuccess = `AI描述生成成功！（已处理${successCount}个文件）`;
+              setTimeout(() => { this.uploadSuccess = ''; }, 5000);
+            } else {
+              this.uploadError = 'AI描述生成失败';
+            }
+          } catch (error) {
+            console.error('批量生成描述失败:', error);
+            this.uploadError = 'AI描述生成失败: ' + error.message;
+          } finally {
+            this.generatingDescription = false;
+          }
+        },
+        async requestRecommendation() {
+          if (this.selectedFiles.length === 0) {
+            this.uploadError = '请先选择文件';
+            return;
+          }
+          
+          this.loadingRecommendations = true;
+          this.recommendError = '';
+          this.showRecommendModal = true;
+          this.filePlans = [];  // 清空旧数据
+          
+          try {
+            // 上传所有文件到临时文件夹
+            const formData = new FormData();
+            const filesArray = Array.from(this.selectedFiles);
+            
+            // 添加所有文件
+            filesArray.forEach(f => {
+              formData.append('files', f);
+            });
+            
+            // 传递每个文件的独立描述（JSON数组）
+            formData.append('descriptions', JSON.stringify(this.fileDescriptions));
+            formData.append('currentFolder', this.currentPath);
+            
+            const response = await fetch('/api/cabinet/recommend-folder', {
+              method: 'POST',
+              body: formData
+            });
+            
+            const result = await response.json();
+            
+            if (result.success) {
+              // 新逻辑：使用 filePlans（每个文件独立推荐）
+              this.filePlans = result.filePlans || [];
+              this.allFolders = result.allFolders || [];
+              
+              // 将前端的文件描述添加到filePlans中（用于显示）
+              this.filePlans.forEach((plan, idx) => {
+                plan.file_description = this.fileDescriptions[idx] || '';
+                if (plan.content_extracted && plan.generated_description) {
+                  console.log(`[前端] 文件 ${plan.original_name} 使用了内容提取`);
+                }
+              });
+              
+              if (this.filePlans.length === 0) {
+                this.recommendError = '未获取到文件推荐信息';
+              } else {
+                console.log(`[前端] 已获取 ${this.filePlans.length} 个文件的推荐路径`);
+              }
+            } else {
+              this.recommendError = result.error || '获取推荐失败';
+            }
+          } catch (error) {
+            console.error('请求推荐失败:', error);
+            this.recommendError = '请求失败: ' + error.message;
+          } finally {
+            this.loadingRecommendations = false;
+          }
+        },
+        closeRecommendModal() {
+          this.showRecommendModal = false;
+          this.filePlans = [];
+          this.allFolders = [];
+          this.recommendError = '';
+          this.autoGeneratedDescription = '';
+          this.showPathChangeModal = false;
+          this.currentEditingPlanIndex = -1;
+          this.newSelectedPath = '';
+        },
+        // 获取显示路径（将路径转为友好的显示格式）
+        getDisplayPath(path) {
+          if (!path) return '未指定';
+          return path.replace(/\//g, ' > ');
+        },
+        // 打开路径更改弹窗
+        openPathChangeModal(idx) {
+          this.currentEditingPlanIndex = idx;
+          this.newSelectedPath = this.filePlans[idx].suggested_path || '';
+          this.showPathChangeModal = true;
+        },
+        // 关闭路径更改弹窗
+        closePathChangeModal() {
+          this.showPathChangeModal = false;
+          this.currentEditingPlanIndex = -1;
+          this.newSelectedPath = '';
+        },
+        // 确认路径更改
+        confirmPathChange() {
+          if (this.currentEditingPlanIndex >= 0 && this.newSelectedPath) {
+            this.filePlans[this.currentEditingPlanIndex].suggested_path = this.newSelectedPath;
+          }
+          this.closePathChangeModal();
+        },
+        async confirmUploadToRecommended() {
+          if (!this.filePlans || this.filePlans.length === 0) {
+            this.recommendError = '没有待上传的文件';
+            return;
+          }
+          
+          // 检查是否所有文件都选择了目录
+          const missingPath = this.filePlans.find(p => !p.suggested_path);
+          if (missingPath) {
+            this.recommendError = `文件 "${missingPath.original_name}" 未选择目标目录`;
+            return;
+          }
+          
+          // 使用 filePlans 执行上传流程
+          await this.performFilePlansUpload();
+          
+          // 只有在没有错误且没有遇到重名文件时才关闭弹窗
+          if (!this.uploadError && !this.hasDuplicateFile) {
+            this.closeRecommendModal();
+            this.closeUploadModal();
+          }
+        },
+        async performFilePlansUpload() {
+          // 遍历 filePlans，逐个上传到各自指定的目录
+          if (!this.filePlans || this.filePlans.length === 0) return;
+          
+          this.uploading = true;
+          this.uploadError = '';
+          this.uploadSuccess = '';
+          this.uploadProgress = '';
+          
+          const totalFiles = this.filePlans.length;
+          let successCount = 0;
+          let failCount = 0;
+          const errors = [];
+          
+          try {
+            for (let i = 0; i < this.filePlans.length; i++) {
+              const plan = this.filePlans[i];
+              const fileName = plan.original_name;
+              this.uploadProgress = `正在保存 ${i + 1}/${totalFiles}: ${fileName}`;
+              
+              try {
+                const payload = {
+                  tempFile: {
+                    temp_id: plan.temp_id,
+                    temp_path: plan.temp_path,
+                    original_name: plan.original_name,
+                    ext: plan.ext
+                  },
+                  targetPath: plan.suggested_path,  // 使用每个文件独立的路径
+                  description: plan.file_description || plan.generated_description || '',  // 优先使用用户输入的描述，然后是AI生成的
+                  overwrite: false
+                };
+                
+                const res = await fetch('/api/cabinet/confirm-upload', {
+                  method: 'POST',
+                  headers: {'Content-Type': 'application/json'},
+                  body: JSON.stringify(payload)
+                });
+                
+                const data = await res.json();
+                
+                if (res.status === 409 && data.needConfirm) {
+                  // 发现重名文件，暂停并显示确认弹窗
+                  console.log('[前端调试] 检测到重名文件，显示弹窗');
+                  this.duplicateFileInfo = {
+                    fileName: fileName,
+                    fileIndex: i
+                  };
+                  this.pendingTempFileData = {
+                    plan: plan,
+                    remainingPlans: this.filePlans.slice(i + 1)
+                  };
+                  this.showDuplicateModal = true;
+                  this.hasDuplicateFile = true;
+                  return;  // 暂停上传，等待用户选择
+                }
+                
+                if (data.success) {
+                  successCount++;
+                } else {
+                  failCount++;
+                  errors.push(`${fileName}: ${data.error}`);
+                }
+              } catch (e) {
+                failCount++;
+                errors.push(`${fileName}: ${e.message}`);
+              }
+            }
+            
+            // 所有文件处理完毕
+            if (successCount > 0) {
+              this.uploadSuccess = `成功上传 ${successCount} 个文件`;
+              if (failCount > 0) {
+                this.uploadError = `${failCount} 个文件上传失败: ${errors.join('; ')}`;
+              }
+              this.loadFiles();
+              // 延迟关闭弹窗，让用户看到成功消息
+              setTimeout(() => {
+                this.closeRecommendModal();
+                this.closeUploadModal();
+              }, 1500);
+            } else if (failCount > 0) {
+              this.uploadError = `上传失败: ${errors.join('; ')}`;
+            }
+          } finally {
+            this.uploading = false;
+            this.uploadProgress = '';
+          }
+        },
+        async performTempFileUpload(targetPath) {
+          // 类似performUpload，但使用tempFiles而不是selectedFiles
+          if (!this.tempFiles || this.tempFiles.length === 0) return;
+          
+          this.uploading = true;
+          this.uploadError = '';
+          this.uploadSuccess = '';
+          this.uploadProgress = '';
+          
+          const totalFiles = this.tempFiles.length;
+          let successCount = 0;
+          let failCount = 0;
+          const errors = [];
+          
+          try {
+            for (let i = 0; i < this.tempFiles.length; i++) {
+              const tempFileInfo = this.tempFiles[i];
+              const fileName = tempFileInfo.original_name;
+              this.uploadProgress = `正在保存 ${i + 1}/${totalFiles}: ${fileName}`;
+              
+              try {
+                const payload = {
+                  tempFile: tempFileInfo,
+                  targetPath: targetPath,
+                  description: this.uploadDescription || this.autoGeneratedDescription || '',
+                  overwrite: false
+                };
+                
+                const res = await fetch('/api/cabinet/confirm-upload', {
+                  method: 'POST',
+                  headers: {'Content-Type': 'application/json'},
+                  body: JSON.stringify(payload)
+                });
+                
+                const data = await res.json();
+                console.log('[前端调试] 确认上传响应状态码:', res.status);
+                console.log('[前端调试] 响应数据:', data);
+                
+                if (res.status === 409 && data.needConfirm) {
+                  // 发现重名文件，暂停并显示确认弹窗
+                  console.log('[前端调试] 检测到重名文件，显示弹窗');
+                  this.duplicateFileInfo = {
+                    fileName: fileName,
+                    fileIndex: i
+                  };
+                  this.pendingTempFileData = {
+                    tempFileInfo: tempFileInfo,
+                    targetPath: targetPath,
+                    remainingFiles: this.tempFiles.slice(i + 1)
+                  };
+                  this.showDuplicateModal = true;
+                  this.hasDuplicateFile = true;
+                  this.uploading = false;
+                  return;  // 暂停上传流程，等待用户确认
+                } else if (data.success) {
+                  successCount++;
+                } else {
+                  failCount++;
+                  errors.push(`${fileName}: ${data.message || data.error || '上传失败'}`);
+                }
+              } catch (err) {
+                failCount++;
+                errors.push(`${fileName}: ${err.message}`);
+              }
+            }
+            
+            // 显示结果
+            if (failCount === 0) {
+              this.uploadSuccess = `成功上传 ${successCount} 个文件`;
+            } else if (successCount === 0) {
+              this.uploadError = `上传失败\n${errors.join('\n')}`;
+            } else {
+              this.uploadSuccess = `成功上传 ${successCount} 个文件`;
+              this.uploadError = `失败 ${failCount} 个:\n${errors.join('\n')}`;
+            }
+            
+            this.uploadProgress = '';
+            
+            setTimeout(() => {
+              if (failCount === 0) {
+                this.closeRecommendModal();
+                this.closeUploadModal();
+              }
+              this.loadFiles();
+            }, 2000);
+            
+          } catch (err) {
+            this.uploadError = '上传出错: ' + err.message;
+            this.uploadProgress = '';
+          } finally {
+            this.uploading = false;
+          }
+        },
+        async submitUpload() {
+          await this.performUpload(this.currentPath);
+        },
+        async performUpload(targetPath) {
+          if (this.selectedFiles.length === 0) return;
+          
+          this.uploading = true;
+          this.uploadError = '';
+          this.uploadSuccess = '';
+          this.uploadProgress = '';
+          
+          const totalFiles = this.selectedFiles.length;
+          let successCount = 0;
+          let failCount = 0;
+          const errors = [];
+          
+          try {
+            for (let i = 0; i < this.selectedFiles.length; i++) {
+              const file = this.selectedFiles[i];
+              this.uploadProgress = `正在上传 ${i + 1}/${totalFiles}: ${file.name}`;
+              
+              try {
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('targetPath', targetPath);
+                
+                // 使用每个文件对应的独立描述
+                const fileDescription = this.fileDescriptions[i] || '';
+                if (fileDescription) {
+                  formData.append('description', fileDescription);
+                }
+                
+                const res = await fetch('/api/cabinet/upload', {
+                  method: 'POST',
+                  body: formData
+                });
+                
+                const data = await res.json();
+                console.log('[前端调试] 上传响应状态码:', res.status);
+                console.log('[前端调试] 响应数据:', data);
+
+                if (res.status === 409 && data.needConfirm) {
+                  // 发现重名文件，暂停并显示确认弹窗
+                  console.log('[前端调试] 检测到重名文件，显示弹窗');
+                  this.duplicateFileInfo = {
+                    fileName: file.name,
+                    fileIndex: i
+                  };
+                  // 保存当前上传的描述（使用fileDescriptions数组中对应文件的描述）
+                  const currentDescription = this.fileDescriptions[i] || this.uploadDescription || this.autoGeneratedDescription || '';
+                  this.pendingUploadData = {
+                    file: file,
+                    targetPath: targetPath,
+                    description: currentDescription,  // 保存描述
+                    remainingFiles: this.selectedFiles.slice(i + 1)  // 保存剩余文件
+                  };
+                  this.showDuplicateModal = true;
+                  this.hasDuplicateFile = true;  // 标记遇到重名，防止提前关闭弹窗
+                  this.uploading = false;
+                  return;  // 暂停上传流程，等待用户确认
+                } else if (data.success) {
+                  successCount++;
+                } else {
+                  failCount++;
+                  errors.push(`${file.name}: ${data.message || data.error || '上传失败'}`);
+                }
+              } catch (err) {
+                failCount++;
+                errors.push(`${file.name}: ${err.message}`);
+              }
+            }
+            
+            // 显示结果
+            if (failCount === 0) {
+              this.uploadSuccess = `成功上传 ${successCount} 个文件`;
+            } else if (successCount === 0) {
+              this.uploadError = `上传失败\n${errors.join('\n')}`;
+            } else {
+              this.uploadSuccess = `成功上传 ${successCount} 个文件`;
+              this.uploadError = `失败 ${failCount} 个:\n${errors.join('\n')}`;
+            }
+            
+            this.uploadProgress = '';
+            this.selectedFiles = [];
+            
+            setTimeout(() => {
+              if (failCount === 0) {
+                this.closeUploadModal();
+              }
+              this.loadFiles();
+            }, 2000);
+            
+          } catch (err) {
+            this.uploadError = '上传出错: ' + err.message;
+            this.uploadProgress = '';
+          } finally {
+            this.uploading = false;
+          }
+        },
+        previewFile(file) {
+          this.currentPreviewFile = file;
+          this.showPreviewModal = true;
+          const ext = file.fileName.split('.').pop().toLowerCase();
+          
+          // 图片格式
+          if (['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg'].includes(ext)) {
+            this.previewType = 'image';
+            this.previewUrl = `/api/cabinet/preview/${file.id}`;
+          }
+          // 视频格式
+          else if (['mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv', 'mkv'].includes(ext)) {
+            this.previewType = 'video';
+            this.previewUrl = `/api/cabinet/preview/${file.id}`;
+          }
+          // PDF格式
+          else if (ext === 'pdf') {
+            this.previewType = 'pdf';
+            this.previewUrl = `/api/cabinet/preview/${file.id}`;
+          }
+          // 文本格式
+          else if (['txt', 'log', 'md', 'json', 'xml', 'csv'].includes(ext)) {
+            this.previewType = 'text';
+            this.loadTextContent(file.id);
+          }
+          // 不支持的格式
+          else {
+            this.previewType = 'unsupported';
+          }
+        },
+        async loadTextContent(fileId) {
+          try {
+            const res = await fetch(`/api/cabinet/preview/${fileId}`);
+            this.previewContent = await res.text();
+          } catch (err) {
+            this.previewContent = '加载文本内容失败: ' + err.message;
+          }
+        },
+        closePreview() {
+          this.showPreviewModal = false;
+          this.currentPreviewFile = {};
+          this.previewType = '';
+          this.previewUrl = '';
+          this.previewContent = '';
+        },
+        async downloadFile(fileId) {
+          try {
+            window.location.href = `/api/cabinet/download/${fileId}`;
+          } catch (err) {
+            alert('下载失败: ' + err.message);
+          }
+        },
+        async deleteFile(fileId) {
+          if (!confirm('确定要删除此文件吗？')) return;
+          
+          try {
+            const res = await fetch(`/api/cabinet/files/${fileId}`, {
+              method: 'DELETE'
+            });
+            const data = await res.json();
+            
+            if (data.success) {
+              alert('删除成功');
+              this.loadFiles();
+            } else {
+              alert('删除失败: ' + data.error);
+            }
+          } catch (err) {
+            alert('删除出错: ' + err.message);
+          }
+        },
+        async deleteFolder(folderPath) {
+          if (!confirm('确定要删除此文件夹及其所有内容吗？此操作不可恢复！')) return;
+          
+          try {
+            const res = await fetch('/api/cabinet/folder/delete', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({ path: folderPath })
+            });
+            const data = await res.json();
+            
+            if (data.success) {
+              alert('删除成功');
+              // 如果删除的是一级文件夹，回到根目录
+              if (folderPath === this.selectedFirstFolder) {
+                this.selectedFirstFolder = '';
+                this.currentPath = '';
+              } else {
+                // 如果删除的是子文件夹，刷新当前列表
+                this.loadFiles();
+              }
+            } else {
+              alert('删除失败: ' + data.error);
+            }
+          } catch (err) {
+            alert('删除出错: ' + err.message);
+          }
+        },
+        async deleteFirstLevelFolder(folderPath) {
+          if (!confirm('确定要删除此文件夹及其所有内容吗？此操作不可恢复！')) return;
+          
+          try {
+            const res = await fetch('/api/cabinet/folder/delete', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({ path: folderPath })
+            });
+            const data = await res.json();
+            
+            if (data.success) {
+              alert('删除成功');
+              // 如果删除的是当前选中的文件夹，清空选中状态
+              if (folderPath === this.selectedFirstFolder) {
+                this.selectedFirstFolder = '';
+                this.currentPath = '';
+                this.folders = [];
+                this.files = [];
+              }
+              // 重新加载文件列表（会同时刷新一级文件夹列表）
+              this.loadFiles();
+            } else {
+              alert('删除失败: ' + data.error);
+            }
+          } catch (err) {
+            alert('删除出错: ' + err.message);
+          }
+        },
+        getFileIcon(fileName) {
+          const ext = fileName.split('.').pop().toLowerCase();
+          const iconMap = {
+            mp4: 'fa fa-file-video',
+            avi: 'fa fa-file-video',
+            mov: 'fa fa-file-video',
+            wmv: 'fa fa-file-video',
+            flv: 'fa fa-file-video',
+            mkv: 'fa fa-file-video',
+            webm: 'fa fa-file-video',
+            dwg: 'fa fa-drafting-compass',
+            dxf: 'fa fa-drafting-compass',
+            dwf: 'fa fa-drafting-compass',
+            dws: 'fa fa-drafting-compass',
+            dwt: 'fa fa-drafting-compass',
+            doc: 'fa fa-file-word',
+            docx: 'fa fa-file-word',
+            pdf: 'fa fa-file-pdf',
+            xls: 'fa fa-file-excel',
+            xlsx: 'fa fa-file-excel',
+            ppt: 'fa fa-file-powerpoint',
+            pptx: 'fa fa-file-powerpoint',
+            jpg: 'fa fa-file-image',
+            jpeg: 'fa fa-file-image',
+            png: 'fa fa-file-image',
+            gif: 'fa fa-file-image',
+            txt: 'fa fa-file-alt'
+          };
+          return iconMap[ext] || 'fa fa-file';
+        },
+        formatFileSize(bytes) {
+          if (bytes === 0) return '0 B';
+          const k = 1024;
+          const sizes = ['B', 'KB', 'MB', 'GB'];
+          const i = Math.floor(Math.log(bytes) / Math.log(k));
+          return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+        },
+        formatDate(dateStr) {
+          if (!dateStr) return '-';
+          return dateStr.split(' ')[0];
+        },
+        getFileTypeName(fileType) {
+          const typeMap = {
+            'image': '图片',
+            'video': '视频',
+            'audio': '音频',
+            'file': '文档',
+            'document': '文档',
+            'cad': 'CAD',
+            'CAD': 'CAD',
+            'unknown': '未知',
+            'other': '其他'
+          };
+          return typeMap[fileType] || fileType || '文件';
+        },
+        getAcceptTypes() {
+          const types = {
+            'document': '.doc,.docx,.pdf,.txt,.xls,.xlsx',
+            'video': '.mp4,.avi',
+            'audio': '.mp3,.wav',
+            'cad': '.dwg,.dxf',
+            'image': '.jpg,.jpeg,.png,.gif',
+            'mixed': '.jpg,.jpeg,.png,.gif,.mp4,.avi,.mp3,.wav,.doc,.docx,.pdf,.txt,.xls,.xlsx,.dwg,.dxf'
+          };
+          return types[this.uploadFileType] || '*';
+        },
+
+        closeDuplicateModal() {
+          this.showDuplicateModal = false;
+          this.duplicateFileInfo = null;
+          this.pendingUploadData = null;
+          this.pendingTempFileData = null;
+        },
+
+        async handleOverwrite() {
+          // 用户选择覆盖（支持普通上传和临时文件上传）
+          const pendingData = this.pendingUploadData;
+          const pendingTempData = this.pendingTempFileData;
+          
+          // 立即关闭重名确认弹窗
+          this.showDuplicateModal = false;
+          this.hasDuplicateFile = false;
+          
+          if (pendingTempData && pendingTempData.plan) {
+            // filePlans 模式：临时文件覆盖上传
+            const plan = pendingTempData.plan;
+            try {
+              const payload = {
+                tempFile: {
+                  temp_id: plan.temp_id,
+                  temp_path: plan.temp_path,
+                  original_name: plan.original_name,
+                  ext: plan.ext
+                },
+                targetPath: plan.suggested_path,
+                description: plan.file_description || plan.generated_description || '',  // 优先使用用户输入的描述，然后是AI生成的
+                overwrite: true
+              };
+              
+              const res = await fetch('/api/cabinet/confirm-upload', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+              });
+              
+              const data = await res.json();
+              
+              if (data.success) {
+                this.uploadSuccess = `文件 ${plan.original_name} 已覆盖上传`;
+                
+                // 继续上传剩余 filePlans
+                if (pendingTempData.remainingPlans && pendingTempData.remainingPlans.length > 0) {
+                  this.filePlans = pendingTempData.remainingPlans;
+                  setTimeout(() => this.performFilePlansUpload(), 500);
+                } else {
+                  setTimeout(() => {
+                    this.closeRecommendModal();
+                    this.closeUploadModal();
+                    this.loadFiles();
+                  }, 800);
+                }
+              } else {
+                this.uploadError = `覆盖失败: ${data.error}`;
+              }
+            } catch (err) {
+              this.uploadError = `覆盖失败: ${err.message}`;
+            }
+          } else if (pendingTempData && pendingTempData.tempFileInfo) {
+            // 旧模式：临时文件覆盖上传
+            try {
+              const payload = {
+                tempFile: pendingTempData.tempFileInfo,
+                targetPath: pendingTempData.targetPath,
+                description: this.uploadDescription || this.autoGeneratedDescription || '',
+                overwrite: true
+              };
+              
+              const res = await fetch('/api/cabinet/confirm-upload', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+              });
+              
+              const data = await res.json();
+              
+              if (data.success) {
+                this.uploadSuccess = `文件 ${pendingTempData.tempFileInfo.original_name} 已覆盖上传`;
+                
+                // 继续上传剩余文件
+                if (pendingTempData.remainingFiles && pendingTempData.remainingFiles.length > 0) {
+                  this.tempFiles = pendingTempData.remainingFiles;
+                  setTimeout(() => this.performTempFileUpload(pendingTempData.targetPath), 500);
+                } else {
+                  setTimeout(() => {
+                    this.closeRecommendModal();
+                    this.closeUploadModal();
+                    this.loadFiles();
+                  }, 800);
+                }
+              } else {
+                this.uploadError = `覆盖失败: ${data.error}`;
+              }
+            } catch (err) {
+              this.uploadError = `覆盖失败: ${err.message}`;
+            }
+          } else if (pendingData) {
+            // 普通文件覆盖上传
+            try {
+              const formData = new FormData();
+              formData.append('file', pendingData.file);
+              formData.append('targetPath', pendingData.targetPath);
+              formData.append('overwrite', 'true');
+              
+              // 使用保存的描述
+              const descriptionToUse = pendingData.description || '';
+              if (descriptionToUse) {
+                formData.append('description', descriptionToUse);
+              }
+              
+              const res = await fetch('/api/cabinet/upload', {
+                method: 'POST',
+                body: formData
+              });
+              
+              const data = await res.json();
+              
+              if (data.success) {
+                this.uploadSuccess = `文件 ${pendingData.file.name} 已覆盖上传`;
+                
+                // 继续上传剩余文件
+                if (pendingData.remainingFiles && pendingData.remainingFiles.length > 0) {
+                  this.selectedFiles = pendingData.remainingFiles;
+                  setTimeout(() => this.performUpload(pendingData.targetPath), 500);
+                } else {
+                  setTimeout(() => {
+                    this.closeRecommendModal();
+                    this.closeUploadModal();
+                    this.loadFiles();
+                  }, 800);
+                }
+              } else {
+                this.uploadError = `覆盖失败: ${data.error}`;
+              }
+            } catch (err) {
+              this.uploadError = `覆盖失败: ${err.message}`;
+            }
+          }
+          
+          // 清理待处理数据
+          this.duplicateFileInfo = null;
+          this.pendingUploadData = null;
+          this.pendingTempFileData = null;
+        },
+
+        async handleSkip() {
+          // 用户选择跳过（支持普通上传和临时文件上传）
+          const pendingData = this.pendingUploadData;
+          const pendingTempData = this.pendingTempFileData;
+          const skippedFileName = this.duplicateFileInfo ? this.duplicateFileInfo.fileName : '';
+          
+          // 立即关闭重名确认弹窗
+          this.showDuplicateModal = false;
+          this.hasDuplicateFile = false;
+          
+          if (pendingTempData && pendingTempData.plan) {
+            // filePlans 模式：跳过当前文件
+            const plan = pendingTempData.plan;
+            try {
+              await fetch('/api/cabinet/delete-temp-file', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ tempFile: {
+                  temp_id: plan.temp_id,
+                  temp_path: plan.temp_path,
+                  original_name: plan.original_name,
+                  ext: plan.ext
+                }})
+              });
+            } catch (err) {
+              console.error('删除临时文件失败:', err);
+            }
+            
+            this.uploadSuccess = `已跳过文件: ${skippedFileName}`;
+            
+            // 继续上传剩余文件
+            if (pendingTempData.remainingPlans && pendingTempData.remainingPlans.length > 0) {
+              this.filePlans = pendingTempData.remainingPlans;
+              setTimeout(() => this.performFilePlansUpload(), 500);
+            } else {
+              setTimeout(() => {
+                this.closeRecommendModal();
+                this.closeUploadModal();
+                this.loadFiles();
+              }, 800);
+            }
+          } else if (pendingTempData && pendingTempData.tempFileInfo) {
+            // 旧模式：跳过临时文件上传 - 删除临时文件
+            try {
+              await fetch('/api/cabinet/delete-temp-file', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ tempFile: pendingTempData.tempFileInfo })
+              });
+            } catch (err) {
+              console.error('删除临时文件失败:', err);
+            }
+            
+            this.uploadSuccess = `已跳过文件: ${skippedFileName}`;
+            
+            if (pendingTempData.remainingFiles && pendingTempData.remainingFiles.length > 0) {
+              this.tempFiles = pendingTempData.remainingFiles;
+              setTimeout(() => this.performTempFileUpload(pendingTempData.targetPath), 500);
+            } else {
+              setTimeout(() => {
+                this.closeRecommendModal();
+                this.closeUploadModal();
+                this.loadFiles();
+              }, 800);
+            }
+          } else if (pendingData) {
+            // 跳过普通文件上传
+            this.uploadSuccess = `已跳过文件: ${skippedFileName}`;
+            
+            if (pendingData.remainingFiles && pendingData.remainingFiles.length > 0) {
+              this.selectedFiles = pendingData.remainingFiles;
+              // 同步更新fileDescriptions数组
+              const skippedIndex = this.duplicateFileInfo ? this.duplicateFileInfo.fileIndex : 0;
+              this.fileDescriptions.splice(skippedIndex, 1);
+              setTimeout(() => this.performUpload(pendingData.targetPath), 500);
+            } else {
+              setTimeout(() => {
+                this.closeRecommendModal();
+                this.closeUploadModal();
+                this.loadFiles();
+              }, 800);
+            }
+          }
+          
+          // 清理待处理数据
+          this.duplicateFileInfo = null;
+          this.pendingUploadData = null;
+          this.pendingTempFileData = null;
+        },
+        
+      },
+      mounted() {
+        try {
+          const stored = localStorage.getItem('sysUser');
+          if (stored) {
+            this.user = JSON.parse(stored);
+          }
+        } catch (e) {
+          console.error('解析用户信息失败:', e);
+        }
+        
+        if (!this.user) {
+          window.location.href = '/login';
+          return;
+        }
+        
+        this.loadFiles();
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>系统设置 - 煤矿文档资料管理系统</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="/static/base.css" />
+  <style>
+    .form-row{display:flex;gap:8px;margin:8px 0}
+  </style>
+  </head>
+<body>
+  <div id="app" class="layout">
+    {% include '_layout_header_nav.html' %}
+    {% raw %}
+    <main class="content">
+      <div class="card">
+        <div class="form-row">
+          <label style="min-width:120px">文件根目录</label>
+          <input v-model="cfg.docsRoot" class="btn" style="flex:1" />
+        </div>
+        <div class="form-row">
+          <label style="min-width:120px">数据库连接</label>
+          <input v-model="cfg.dbUri" class="btn" style="flex:1" />
+        </div>
+        <div class="form-row">
+          <button class="btn btn-primary" @click="save">保存设置</button>
+        </div>
+      </div>
+    </main>
+    {% endraw %}
+  </div>
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data(){ return { user:(localStorage.getItem('sysUser')? JSON.parse(localStorage.getItem('sysUser')): null), cfg:{ docsRoot:'D:/HX/Multidata_files/check', dbUri:'mysql+pymysql://root:123456@localhost/mine_docs' } } },
+      methods:{ roleLabel(r){ return r==='admin'?'系统管理员':(r==='mine_admin'?'矿区管理员':(r==='check_admin'?'检查管理员':'普通上传员')) }, logout(){ localStorage.removeItem('sysUser'); location.href='/login'; }, save(){ alert('设置已保存（示例页面，待接后端接口）'); } }
+    }).mount('#app');
+  </script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+import torch
+from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+from PIL import Image
+import os
+import re
+from typing import List, Tuple
+
+# 条件导入可选依赖
+try:
+    import PyPDF2
+except ImportError:
+    PyPDF2 = None
+
+try:
+    from docx import Document  # python-docx 的正确导入方式
+except ImportError:
+    Document = None
+
+# 尝试导入sentence-transformers用于语义检索，如果没有则使用简单的关键词匹配
+try:
+    from sentence_transformers import SentenceTransformer
+    import numpy as np
+    _embedding_model = None
+except ImportError:
+    SentenceTransformer = None
+    np = None
+
+# 全局单例：避免重复加载模型与处理器
+_global_model = None
+_global_processor = None
+
+def get_qwen25vl_model():
+    """获取 Qwen2.5-VL-3B-Instruct 模型与处理器（单例）"""
+    global _global_model, _global_processor
+
+    if _global_model is None or _global_processor is None:
+        print("正在加载 Qwen2.5-VL-3B-Instruct 模型...")
+        model_id = "Qwen/Qwen2.5-VL-3B-Instruct"
+
+        # 处理器包含分词器与图像预处理
+        _global_processor = AutoProcessor.from_pretrained(model_id)
+
+        # 模型使用 bfloat16 与 FlashAttention，自动设备映射
+        _global_model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+            model_id,
+            torch_dtype=torch.bfloat16,
+            attn_implementation="flash_attention_2",
+            device_map="auto",
+        )
+        print("Qwen2.5-VL-3B-Instruct 模型加载完成。")
+
+    return _global_processor, _global_model
+
+
+def get_embedding_model():
+    """获取文本嵌入模型（用于语义检索）"""
+    global _embedding_model
+    if SentenceTransformer is None:
+        return None
+    if _embedding_model is None:
+        try:
+            # 使用中文优化的embedding模型
+            _embedding_model = SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2')
+            print("文本嵌入模型加载完成")
+        except Exception as e:
+            print(f"嵌入模型加载失败: {e}")
+            return None
+    return _embedding_model
+
+
+def split_text_into_chunks(text: str, chunk_size: int = 500, overlap: int = 50) -> List[str]:
+    """将长文本分割成重叠的片段
+    
+    Args:
+        text: 输入文本
+        chunk_size: 每个片段的字符数
+        overlap: 片段之间的重叠字符数
+    
+    Returns:
+        文本片段列表
+    """
+    if len(text) <= chunk_size:
+        return [text]
+    
+    chunks = []
+    start = 0
+    while start < len(text):
+        end = start + chunk_size
+        chunk = text[start:end]
+        
+        # 尝试在句子边界处截断
+        if end < len(text):
+            # 查找最后一个句子结束符
+            last_period = max(
+                chunk.rfind('。'),
+                c（使用RAG方法）"""
+    processor, model = get_qwen25vl_model()
+    
+    ext = os.path.splitext(file_path)[1].lower()
+    
+    # 只支持PDF和Word文档
+    if ext not in ['.pdf', '.doc', '.docx']:
+        return "AI问答功能仅支持PDF和Word文档格式"
+    
+    # 提取文档文本
+    document_text = extract_text_from_file(file_path)
+    
+    if document_text is None or "不支持" in document_text or "失败" in document_text:
+        return document_text or "无法读取文档内容"
+    
+    # 如果文档较短，直接使用全文
+    if len(document_text) <= 2000:
+        context = document_text
+        print(f"[INFO] 文档较短({len(document_text)}字符)，使用全文回答")
+    else:
+        # 文档较长，使用RAG方法
+        print(f"[INFO] 文档较长({len(document_text)}字符)，使用检索增强生成(RAG)")
+        
+        # 1. 分割文档
+        chunks = split_text_into_chunks(document_text, chunk_size=500, overlap=50)
+        print(f"[INFO] 文档已分割为 {len(chunks)} 个片段")
+        
+        # 2. 检索相关片段
+        relevant_chunks = retrieve_relevant_chunks(question, chunks, top_k=3)
+        print(f"[INFO] 检索到 {len(relevant_chunks)} 个相关片段")
+        
+        # 3. 构建上下文
+        context_parts = []
+        for i, (chunk, score) in enumerate(relevant_chunks, 1):
+            context_parts.append(f"[片段{i}] (相关度: {score:.2f})\n{chunk}")
+            print(f"[DEBUG] 片段{i}相关度: {score:.2f}, 长度: {len(chunk)}字符")
+        
+        context = "\n\n".join(context_parts)
+        
+        # 确保总长度不超过限制
+        if len(context) > 3000:
+            context = context[:3000] + "..."
+    
+    # 构建提示词
+    prompt = f"""你是煤矿标准知识的专家。请基于以下文档片段回答问题。
+
+文档内容：
+{context}
+
+用户问题：{question}
+
+请给出准确、简洁的回答。如果文档中没有相关信息，请明确说明。"""
+    
+    try:
+        # 构建对话消息
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt}
+                ]
+            }
+        ]
+        
+        # 准备输入
+        text_prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = processor(
+            text=[text_prompt],
+            return_tensors="pt"
+        ).to(model.device)
+        
+        # 生成回答
+        with torch.no_grad():
+            output_ids = model.generate(
+                **inputs,
+                max_new_tokens=512,
+                do_sample=False
+            )
+        
+        # 解码回答（只返回新生成的部分）
+        generated_ids = [
+            output_ids[len(input_ids):]
+            for input_ids, output_ids in zip(inputs.input_ids, output_ids)
+        ]
+        answer = processor.batch_decode(
+            generated_ids,
+            skip_special_tokens=True,
+            clean_up_tokenization_spaces=True
+        )[0]
+        
+        return answer
+    
+    except Exception as e:
+                    {"type": "image", "image": image},
+                        {"type": "text", "text": question}
+                    ]
+                }
+            ]
+            
+            # 准备输入
+            text_prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            inputs = processor(
+                text=[text_prompt],
+                images=[image],
+                return_tensors="pt"
+            ).to(model.device)
+            
+            # 生成回答
+            with torch.no_grad():
+                output_ids = model.generate(
+                    **inputs,
+                    max_new_tokens=512,
+                    do_sample=False
+                )
+            
+            # 解码回答
+            generated_ids = [
+                output_ids[len(input_ids):]
+                for input_ids, output_ids in zip(inputs.input_ids, output_ids)
+            ]
+            answer = processor.batch_decode(
+                generated_ids,
+                skip_special_tokens=True,
+                clean_up_tokenization_spaces=True
+            )[0]
+            
+            return answer
+        
+        except Exception as e:
+            return f"图片处理失败: {str(e)}"
+    
+    else:
+        # 文本文件，提取内容后使用文本模型
+        document_text = extract_text_from_file(file_path)
+        
+        if document_text is None or "不支持" in document_text or "失败" in document_text:
+            return document_text or "无法读取文档内容"
+        
+        # 限制文档长度（避免超出模型上下文限制）
+        max_length = 4000
+        if len(document_text) > max_length:
+            document_text = document_text[:max_length] + "...(文档过长，已截断)"
+        
+        # 构建提示词
+        prompt = f"""你现在是煤矿标准知识的专家，请基于以下文档内容回答问题。
+
+文档内容：
+{document_text}
+
+用户问题：{question}
+
+请给出准确的回答："""
+        
+        try:
+            # 构建对话消息
+            messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt}
+                    ]
+                }
+            ]
+            
+            # 准备输入
+            text_prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            inputs = processor(
+                text=[text_prompt],
+                return_tensors="pt"
+            ).to(model.device)
+            
+            # 生成回答
+            with torch.no_grad():
+                output_ids = model.generate(
+                    **inputs,
+                    max_new_tokens=512,
+                    do_sample=False
+                )
+            
+            # 解码回答
+            generated_ids = [
+                output_ids[len(input_ids):]
+                for input_ids, output_ids in zip(inputs.input_ids, output_ids)
+            ]
+            answer = processor.batch_decode(
+                generated_ids,
+                skip_special_tokens=True,
+                clean_up_tokenization_spaces=True
+            )[0]
+            
+            return answer
+        
+        except Exception as e:
+            return f"AI处理失败: {str(e)}"

@@ -1,0 +1,250 @@
+/* 角色页专属样式：作用域 .roles-page 下的工具栏、表格、分页、标签、模态框等 */
+
+/* 页面容器宽度限制 */
+.roles-page { 
+  padding: 16px 16px 40px 18px; 
+  max-width: calc(100vw - var(--sidebar-width) - 32px); 
+  margin: 0; 
+  width: 100%; 
+  font-size: 19px; 
+  line-height: 1.6; 
+  overflow-x: hidden;
+}
+.roles-page * { box-sizing: border-box; }
+
+/* Modal 基础（黑白极简） */
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:1000}
+.modal{width:420px;background:#fff;border-radius:12px;box-shadow:0 20px 40px rgba(0,0,0,0.2);overflow:hidden;border:1px solid var(--border)}
+.modal-header{display:flex;align-items:center;gap:10px;padding:16px 18px;color:#0f172a;background:#fff;border-bottom:1px solid var(--border);justify-content:flex-start}
+.modal-header.success,.modal-header.error,.modal-header.info{background:#fff;color:#0f172a}
+.modal-header i{color:#0f172a; font-size: 1.3rem;}
+.modal-title{font-weight:600;text-align:left; font-size: 1.25rem;}
+.modal-body{padding:18px;color:#0f172a; font-size: 1.1rem;}
+.modal-footer{padding:14px 18px;text-align:right;border-top:1px solid var(--border);background:#fff}
+.modal-footer .btn{width:auto}
+
+/* 标签与单元格小组件 */
+.tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.cell{display:flex;align-items:center;gap:8px;min-height:36px}
+.cell .tags{margin-top:0}
+.tag{padding:6px 12px;border:1px solid var(--border);border-radius:12px;cursor:pointer; font-size: 1.05rem;}
+.tag.active{background:#eef2ff;border-color:#2563eb;color:#1e40af;font-weight:600}
+.tag.disabled{opacity:.5;pointer-events:none}
+
+/* 创建用户表单 */
+.form-col { display: flex; flex-direction: column; gap: 20px; }
+.field { display: flex; flex-direction: column; gap: 8px; }
+.field label { font-weight: 500; color: var(--text); font-size: 0.95rem; display: flex; align-items: center; gap: 6px; }
+.field label i { color: var(--muted); font-size: 0.95rem; }
+.input { padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: #fff; outline: none; font-size: 1.0rem; color: var(--text); transition: all 0.2s ease; }
+.input:hover { border-color: var(--primary); }
+.input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
+.input::placeholder { color: var(--muted); }
+.input-wrap { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; background: #fff; transition: all 0.2s ease; }
+.input-wrap:hover { border-color: var(--primary); }
+.input-wrap:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
+.input-wrap input { flex: 1; padding: 12px 16px; border: none; background: transparent; outline: none; font-size: 1.0rem; color: var(--text); }
+.input-wrap .icon { width: 44px; text-align: center; color: var(--muted); cursor: pointer; transition: all 0.2s ease; }
+.input-wrap .icon:hover { color: var(--primary); }
+
+/* Modal 动效（保留轻微过渡） */
+.modal { width: 580px; animation: modalSlideIn 0.22s ease; }
+@keyframes modalSlideIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+.modal-header i { font-size: 1.3rem; }
+.modal-title { font-size: 1.25rem; color:#0f172a; }
+.modal-body { padding: 24px; max-height: calc(100vh - 200px); overflow-y: auto; font-size: 1.1rem; }
+.modal-footer { padding: 18px 22px; display: flex; justify-content: flex-end; gap: 12px; border-radius: 0 0 12px 12px; background: #fff; }
+.modal-footer .btn { min-width: 110px; justify-content: center; font-size: 1.05rem; }
+
+/* 简易信息弹窗：内容与操作居中对齐 */
+.simple-modal .modal-body { text-align: center; font-size: 1.1rem; }
+.simple-modal .modal-footer { justify-content: center; }
+
+/* 角色页主样式 */
+.roles-page .toolbar { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.roles-page .toolbar-left { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.roles-page .toolbar-right { flex-shrink: 0; }
+.roles-page .search-wrap { width: 260px; flex-shrink: 0; }
+.roles-page .search-wrap i { color: var(--muted); margin: 0 12px; flex-shrink: 0; }
+.roles-page .role-select, .roles-page .mine-select { width: 160px; flex-shrink: 0; }
+/* 创建用户按钮改为黑白配色 */
+.roles-page .create-btn { padding: 10px 20px; font-size: 1.0rem; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px; background: #fff; color: #0f172a; border: 1px solid #0f172a; cursor: pointer; transition: all 0.2s ease; flex-shrink: 0; min-width: 120px; justify-content: center; }
+.roles-page .create-btn:hover { background: #0f172a; color:#fff; transform: translateY(-1px); box-shadow: 0 2px 6px rgba(0,0,0,0.12); }
+.roles-page .create-btn i { font-size: 1.0rem; flex-shrink: 0; }
+
+/* 表格 */
+.roles-page .table-container { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.roles-page table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--card); font-size: 1.25rem; }
+.roles-page th { padding: 18px 16px; background: var(--bg); font-weight: 600; color: var(--text); text-align: left; border-bottom: 2px solid var(--border); white-space: nowrap; font-size: 1.2rem; }
+.roles-page th:last-child { text-align: center; }
+/* 让表头最后一列（操作）在其 flex 容器中也居中 */
+.roles-page th:last-child .cell { justify-content: center; }
+.roles-page td { padding: 18px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; font-size: 1.25rem; }
+.roles-page tbody tr:hover { background: var(--primary-light); }
+.roles-page .cell { display: flex; align-items: center; min-height: 48px; gap: 12px; }
+/* 用户名列 */
+.roles-page td:first-child .cell { padding-left: 12px; }
+.roles-page td:first-child .cell i { color: var(--muted); font-size: 1.2rem; width: 26px; }
+/* 对齐：第2-5列居中，第一列保持左对齐 */
+.roles-page thead th:first-child .cell,
+.roles-page tbody td:first-child .cell { justify-content: flex-start; text-align: left; }
+.roles-page thead th:nth-child(2) .cell,
+.roles-page thead th:nth-child(3) .cell,
+.roles-page thead th:nth-child(4) .cell,
+.roles-page thead th:nth-child(5) .cell { justify-content: center; text-align: center; }
+.roles-page tbody td:nth-child(2) .cell,
+.roles-page tbody td:nth-child(3) .cell,
+.roles-page tbody td:nth-child(4) .cell,
+.roles-page tbody td:nth-child(5) .cell { justify-content: center; text-align: center; }
+/* 角色选择框列 */
+.roles-page .role-select-cell { width: 120px; }
+.roles-page .role-select-cell select { width: 100%; padding: 6px 10px; font-size: 0.875rem; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: var(--text); transition: all 0.2s ease; }
+.roles-page .role-select-cell select:hover { border-color: var(--primary); }
+.roles-page .role-select-cell select:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 2px var(--primary-light); }
+/* 操作列 */
+.roles-page td:last-child .cell { justify-content: center; gap: 16px; }
+
+/* 矿区标签 */
+.roles-page .mine-tags { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; align-items: center; }
+.roles-page .mine-tag { padding: 4px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; font-size: 0.75rem; color: var(--text); white-space: nowrap; display: inline-flex; align-items: center; transition: all 0.2s ease; }
+.roles-page .mine-tag:hover { background: var(--primary-light); border-color: var(--primary); color: var(--primary); }
+
+/* 分页（角色页版本） */
+.roles-page .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 20px; padding: 16px; border-top: 1px solid var(--border); background: var(--bg); }
+.roles-page .pagination-nav { display: flex; align-items: center; gap: 8px; }
+.roles-page .page-info { min-width: 60px; text-align: center; font-size: 0.875rem; color: var(--text); }
+.roles-page .pagination-info { color: var(--text-secondary); font-size: 0.875rem; }
+.roles-page .pagination-select { padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; background: #fff; margin: 0 4px; min-width: 70px; }
+.roles-page .pagination-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 4px; background: #fff; color: var(--text); cursor: pointer; transition: all 0.2s ease; }
+.roles-page .pagination-button:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.roles-page .pagination-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.roles-page .pagination-button i { font-size: 12px; }
+.roles-page .pagination-button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px; }
+.roles-page .pagination-button:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.roles-page .pagination-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.roles-page .pagination-info { color: var(--muted); font-size: 0.875rem; }
+.roles-page .pagination-select { padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font-size: 0.875rem; }
+
+/* 通用标签（角色页作用域内） */
+.roles-page .tags { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.roles-page .tag { padding: 8px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 1.05rem; color: var(--text); background: var(--card); cursor: pointer; transition: all 0.2s ease; user-select: none; display: flex; align-items: center; gap: 6px; }
+.roles-page .tag:hover:not(.disabled) { border-color: var(--primary); color: var(--primary); }
+.roles-page .tag.active { background: var(--primary-light); border-color: var(--primary); color: var(--primary); font-weight: 500; }
+.roles-page .tag input[type="checkbox"] { display: none; }
+
+/* Mine 标签按钮样式（角色页作用域） */
+.roles-page .mine-tag { padding: 6px 16px; border: 1px solid var(--border); border-radius: 20px; font-size: 0.813rem; color: var(--muted); background: var(--bg); cursor: pointer; transition: all 0.2s ease; user-select: none; position: relative; overflow: hidden; }
+.roles-page .mine-tag:hover:not(.disabled) { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
+.roles-page .mine-tag.active { background: var(--primary-light); border-color: var(--primary); color: var(--primary); font-weight: 500; }
+.roles-page .mine-tag.active::before { content: ""; position: absolute; inset: 0; background: linear-gradient(45deg, transparent, var(--primary-light)); opacity: 0.5; }
+.roles-page .mine-tag.disabled { opacity: 0.5; cursor: not-allowed; background: var(--bg); }
+
+/* 操作按钮区域（角色页作用域） */
+.roles-page .actions { display: flex; gap: 10px; }
+.roles-page .actions .btn { padding: 10px 16px; font-size: 1.1rem; }
+
+/* 标签页 - 统一样式与 permissions.css */
+.tabs { 
+  display: flex; 
+  gap: 6px; 
+  margin: 0 0 32px; 
+  border-bottom: 2px solid #e2e8f0; 
+  background: #f8fafc;
+  padding: 8px 12px 0;
+  border-radius: 12px 12px 0 0;
+}
+.tab-btn { 
+  position: relative; 
+  padding: 14px 28px; 
+  border: none; 
+  background: transparent; 
+  cursor: pointer; 
+  font-size: 1rem; 
+  font-weight: 600; 
+  color: #64748b; 
+  border-bottom: 3px solid transparent; 
+  transition: all .25s ease; 
+  display: flex; 
+  align-items: center; 
+  gap: 10px; 
+  border-radius: 8px 8px 0 0;
+}
+.tab-btn i { 
+  font-size: 1.1rem; 
+  transition: transform .25s ease;
+}
+.tab-btn:hover { 
+  color: #3b82f6; 
+  background: #eff6ff; 
+}
+.tab-btn:hover i {
+  transform: scale(1.1);
+}
+.tab-btn.active { 
+  color: #1e40af; 
+  background: #ffffff;
+  border-bottom-color: #3b82f6; 
+  box-shadow: 0 -2px 8px rgba(59,130,246,.1);
+}
+.tab-btn.active i {
+  color: #3b82f6;
+}
+.tab-btn.active::after { 
+  content: ""; 
+  position: absolute; 
+  left: 0; 
+  right: 0; 
+  bottom: -2px; 
+  height: 3px; 
+  background: linear-gradient(90deg, #3b82f6 0%, #8b5cf6 100%); 
+  border-radius: 3px 3px 0 0;
+}
+
+/* 角色徽章 */
+.role-badge { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 10px; font-size: 1.15rem; font-weight: 500; }
+.role-badge.role-admin { background: linear-gradient(135deg, #ef4444, #dc2626); color: white; }
+.role-badge.role-mine-admin { background: linear-gradient(135deg, #3b82f6, #2563eb); color: white; }
+.role-badge.role-check-admin { background: linear-gradient(135deg, #8b5cf6, #7c3aed); color: white; }
+.role-badge.role-uploader { background: linear-gradient(135deg, #10b981, #059669); color: white; }
+
+/* 角色网格布局 */
+.roles-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; }
+.role-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; transition: all 0.2s ease; }
+.role-card:hover { box-shadow: 0 4px 12px var(--shadow); transform: translateY(-2px); }
+.role-card-header { padding: 20px; background: var(--bg); border-bottom: 2px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+.role-card-header .role-badge { font-size: 1rem; padding: 8px 16px; }
+.role-count { color: var(--muted); font-size: 0.875rem; }
+.role-card-body { padding: 20px; }
+.perm-count { display: flex; align-items: center; gap: 8px; color: var(--primary); font-weight: 500; margin-bottom: 16px; }
+.perm-count i { font-size: 1.125rem; }
+.perm-list { max-height: 400px; overflow-y: auto; }
+.perm-category { margin-bottom: 20px; }
+.perm-category:last-child { margin-bottom: 0; }
+.perm-category-name { font-weight: 600; color: var(--text); margin-bottom: 12px; font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.5px; }
+.perm-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.perm-item:last-child { border-bottom: none; }
+.perm-item i { color: var(--success); margin-top: 2px; flex-shrink: 0; }
+.perm-item span { color: var(--text); font-size: 0.875rem; line-height: 1.5; }
+
+/* 权限对话框 */
+.modal-lg { width: 720px; max-width: 90vw; }
+.role-info { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; padding: 16px; background: var(--bg); border-radius: 8px; }
+.role-info .perm-count { margin: 0; }
+.perm-categories { max-height: 500px; overflow-y: auto; }
+.perm-category-header { display: flex; align-items: center; gap: 8px; padding: 12px; background: var(--bg); border-radius: 8px; margin-bottom: 12px; font-weight: 600; color: var(--text); }
+.perm-category-header i { color: var(--primary); }
+.perm-category-header .count { color: var(--muted); font-weight: 400; font-size: 0.875rem; }
+.perm-grid { display: grid; gap: 12px; margin-bottom: 24px; }
+.perm-grid .perm-item { padding: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; display: flex; align-items: flex-start; gap: 12px; }
+.perm-grid .perm-item:hover { background: var(--primary-light); border-color: var(--primary); }
+.perm-details { flex: 1; min-width: 0; }
+.perm-name { font-weight: 500; color: var(--text); margin-bottom: 4px; }
+.perm-desc { font-size: 0.813rem; color: var(--muted); line-height: 1.4; }
+
+/* 按钮链接样式 */
+.btn-link { background: none; border: none; color: var(--primary); cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 1.15rem; padding: 6px 10px; border-radius: 6px; transition: all 0.2s ease; }
+.btn-link:hover { background: var(--primary-light); }
+.btn-link i { font-size: 1.1rem; }
+
+/* 小尺寸按钮 */
+.btn-sm { padding: 10px 16px; font-size: 1.1rem; }

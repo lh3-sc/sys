@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>回收站 - 煤矿文档资料管理系统</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <!-- Vue 3：优先本地文件，其次多 CDN 后备 -->
+  <script src="/static/vue.global.prod.js"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.staticfile.org/vue/3.3.4/vue.global.prod.min.js"></script>
+  <link rel="stylesheet" href="/static/base.css" />
+  <link rel="stylesheet" href="/static/files.css" />
+</head>
+<body>
+  <div class="layout" id="app">
+    {% include '_layout_header_nav.html' %}
+    <main class="content" style="padding:0; overflow: hidden;">
+      <div class="container" style="padding:16px; height: calc(100vh - var(--header-height)); display: flex; flex-direction: column;">
+      {% raw %}
+        <section class="trash-page" style="display: flex; flex-direction: column; height: 100%; overflow: hidden;">
+          <div class="files-toolbar" style="display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-shrink: 0;">
+            <div style="font-weight:600; color:#0e7490; display:inline-flex; align-items:center; gap:8px;">
+              <i class="fa fa-recycle"></i>
+              <span>回收站</span>
+              <span class="badge" style="margin-left:6px">{{ trashItems.length }}</span>
+            </div>
+            <div style="margin-left:auto; display:flex; gap:8px;">
+              <button class="btn btn-danger" v-if="canOperate()" @click="emptyTrash">清空回收站</button>
+              <button class="btn" @click="refresh">刷新</button>
+            </div>
+          </div>
+          <div class="trash-container" style="flex: 1; overflow-y: auto; overflow-x: hidden;">
+            <div class="trash-list">
+              <div class="trash-head">
+                <div class="trash-cell name">名称</div>
+                <div class="trash-cell path">原位置</div>
+                <div class="trash-cell type">类型</div>
+                <div class="trash-cell deleted-at">删除时间</div>
+                <div class="trash-cell deleted-by">删除人</div>
+                <div class="trash-cell ops">操作</div>
+              </div>
+              <div class="trash-row" v-for="t in trashItems" :key="t.path">
+                <div class="trash-cell name" :title="t.name">
+                  <div class="trash-name">
+                    <i :class="t.type==='folder'? 'fa fa-folder' : 'fa fa-file'" class="type-icon"></i>
+                    <span>{{ t.name }}</span>
+                  </div>
+                </div>
+                <div class="trash-cell path" :title="t.original_path">
+                  <div class="path-scroll">{{ relativePath(t.original_path) }}</div>
+                </div>
+                <div class="trash-cell type">{{ t.type==='folder' ? '文件夹' : '文件' }}</div>
+                <div class="trash-cell deleted-at">{{ formatDateValue(t.deleted_at) }}</div>
+                <div class="trash-cell deleted-by">{{ t.deleted_by || '-' }}</div>
+                <div class="trash-cell ops">
+                  <button class="btn" v-if="canOperate()" @click="restoreTrashItem(t)">还原</button>
+                </div>
+              </div>
+              <div v-if="trashItems.length===0" style="padding:16px; color:#64748b;">暂无内容</div>
+            </div>
+          </div>
+        </section>
+        
+        <!-- 清空回收站加载框 -->
+        <div v-if="emptyingTrash" style="position:fixed;inset:0;background:rgba(15,23,42,0.3);display:flex;align-items:center;justify-content:center;z-index:1001">
+          <div style="background:white;padding:40px 60px;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,0.3);text-align:center;min-width:320px">
+            <div style="margin-bottom:20px">
+              <div class="spinner" style="width:60px;height:60px;border:4px solid #e5e7eb;border-top-color:#ef4444;border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto"></div>
+            </div>
+            <div style="font-size:16px;font-weight:600;color:#1f2937;margin-bottom:8px">正在清空回收站...</div>
+            <div style="font-size:14px;color:#6b7280">请稍候，正在删除所有文件</div>
+          </div>
+        </div>
+      {% endraw %}
+      </div>
+    </main>
+  </div>
+  
+  <script>
+    if(!(window.Vue && window.Vue.createApp)){
+      console.error('Vue 加载失败：请检查本地 /static/vue.global.prod.js 或网络CDN');
+    }
+    const { createApp } = Vue || window.Vue || {};
+    createApp({
+      data(){ return { user: (localStorage.getItem('sysUser')? JSON.parse(localStorage.getItem('sysUser')): null), trashItems:[], pathSep:'\\', globalBasePrefix:'', emptyingTrash: false } },
+      mounted(){ this.refresh(); },
+      methods:{
+        roleLabel(r){ return r==='admin'?'系统管理员':(r==='mine_admin'?'矿区管理员':(r==='check_admin'?'检查管理员':'普通上传员')) },
+        logout(){ localStorage.removeItem('sysUser'); location.href='/login'; },
+        canOperate(){ return !!(this.user); },
+        formatDateValue(v){ 
+          if(!v && v!==0) return '-';
+          try{
+            let d;
+            if(typeof v==='number'){
+              d = v>1e12? new Date(v) : new Date(v*1000);
+            } else {
+              const s = String(v).replace(' ', 'T');
+              d = new Date(s);
+            }
+            if(isNaN(d.getTime())) return String(v);
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+          }catch(e){ return String(v); }
+        },
+        // 显示原位置的相对路径（基于最长公共前缀或 Multidata_files 推断）
+        computeGlobalBasePrefix(paths, sep){
+          if(!Array.isArray(paths) || paths.length===0) return '';
+          const split = (s)=> String(s||'').split(/[\\\/]+/).filter(Boolean);
+          const segLists = paths.map(split);
+          const first = segLists[0];
+          let i = 0;
+          while(i < first.length){
+            const seg = first[i];
+            for(let k=1;k<segLists.length;k++){ if(segLists[k][i] !== seg){ return first.slice(0, i).join(sep); } }
+            i++;
+          }
+          return first.join(sep);
+        },
+        inferRootPrefix(p, sep){
+          const s = String(p||'');
+          const segs = s.split(/[\\\/]+/).filter(Boolean);
+          const idx = segs.findIndex(x=>/multidata_files/i.test(x));
+          if(idx>=0){ return segs.slice(0, idx+1).join(sep); }
+          return this.globalBasePrefix || '';
+        },
+        relativePath(p){
+          let s = String(p||'');
+          // 优先使用基于 Multidata_files 的推断前缀，防止仅一条记录时全路径被当作前缀导致空串
+          const basePref = this.inferRootPrefix(s, this.pathSep) || this.globalBasePrefix || '';
+          if(basePref && s.toLowerCase().startsWith(basePref.toLowerCase())){ s = s.slice(basePref.length); }
+          s = s.replace(/^([\\\/])+/, '');
+          // 若仍为空，则回退显示原始路径（避免空白）
+          return s || (String(p||''));
+        },
+        async refresh(){
+          await this.loadTrash();
+        },
+        async loadTrash(){
+          try{
+            const resp = await fetch('/api/files/trash');
+            const j = await resp.json();
+            if(j && j.success){
+              this.trashItems = (j.items||[]);
+              if(this.trashItems.length>0){
+                const first = this.trashItems[0];
+                const p = (first && first.original_path) || '';
+                this.pathSep = (String(p).indexOf('/')!==-1)? '/' : '\\';
+                this.globalBasePrefix = this.computeGlobalBasePrefix(this.trashItems.map(x=>x.original_path||''), this.pathSep) || '';
+              }
+            } else {
+              alert('加载回收站失败: '+(j&&j.error||''));
+            }
+          }catch(e){ alert('网络错误'); }
+        },
+        async restoreTrashItem(item){
+          if(!item||!item.path) return;
+          if(!confirm(`确认还原：${item.name} 到原位置？`)) return;
+          try{
+            const resp = await fetch('/api/files/trash/restore',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ path: item.path }) });
+            const j = await resp.json();
+            if(j && j.success){
+              alert('已还原');
+              await this.loadTrash();
+            } else {
+              alert('还原失败: '+(j&&j.error||''));
+            }
+          }catch(e){ alert('网络错误'); }
+        },
+        async emptyTrash(){
+          if(!confirm('确认清空回收站？该操作不可恢复。')) return;
+          this.emptyingTrash = true;
+          try{
+            const resp = await fetch('/api/files/trash/empty',{ method:'POST' });
+            const j = await resp.json();
+            if(j && j.success){
+              alert('已清空回收站');
+              this.trashItems = [];
+            } else {
+              alert('清空失败: '+(j&&j.error||''));
+            }
+          }catch(e){ 
+            alert('网络错误'); 
+          } finally {
+            this.emptyingTrash = false;
+          }
+        }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

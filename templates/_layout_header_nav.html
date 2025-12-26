@@ -1,0 +1,73 @@
+{% raw %}
+<header>
+  <div class="header-left">
+    <span class="brand"><i class="fas fa-cubes"></i> 煤矿文档资料管理系统</span>
+  </div>
+  <div class="page-title" id="pageTitle"></div>
+  <div class="header-right">
+    <template v-if="user">
+      <details class="user-menu">
+        <summary class="user-summary">
+          <i class="fas fa-user-circle user-icon"></i>
+        </summary>
+        <div class="user-dropdown">
+          <div class="user-fields">
+            <div class="user-info">
+              <div class="user-field"><span class="label">用户名：</span><span class="value">{{ user.username }}</span></div>
+              <div class="user-field"><span class="label">角色：</span><span class="value">{{ roleLabel(user.role) }}</span></div>
+            </div>
+            <button class="btn btn-danger btn-logout" onclick="if(confirm('确定退出登录吗？')){ try{ localStorage.removeItem('sysUser'); }catch(e){} location.href='/login'; }return false;"><i class="fas fa-sign-out-alt"></i> 退出</button>
+          </div>
+        </div>
+      </details>
+    </template>
+    <template v-else><a class="btn" href="/login"><i class="fas fa-right-to-bracket"></i> 登录</a></template>
+  </div>
+  </header>
+<aside class="sidebar">
+  <nav class="nav">
+    <a href="/home"><i class="fas fa-house"></i> 首页</a>
+    <a href="/files"><i class="fas fa-folder-open"></i> 检查文件</a>
+    <a href="/approvals"><i class="fas fa-file-signature"></i> 文件审批</a>
+    <a v-if="user" href="/cabinet"><i class="fas fa-archive"></i> 电子资料柜</a>
+    <a v-if="user && user.role!=='admin'" href="/ai_qa"><i class="fas fa-robot"></i> AI文档问答</a>
+  <!-- 矿区管理入口移除，改为在"检查文件"页面侧边树中弹窗按钮触发 -->
+    <a v-if="user" href="/trash"><i class="fas fa-recycle"></i> 回收站</a>
+    <a v-if="user" href="/profile"><i class="fas fa-user"></i> 个人中心</a>
+    <a v-if="user && (user.role==='admin' || user.role==='mine_admin')" href="/roles"><i class="fas fa-users-cog"></i> 用户管理</a>
+    <a v-if="user && user.role==='admin'" href="/permissions"><i class="fas fa-user-shield"></i> 角色管理</a>
+  </nav>
+  
+  <!-- 外部资源链接 -->
+  <div class="external-links">
+    <div class="external-links-title"></div>
+    <a href="https://std.samr.gov.cn/" target="_blank" class="external-link external-link-with-logo">
+      <img src="/static/std-logo.png" alt="国家标准" class="external-link-logo" />
+    </a>
+    <a href="https://www.aqbz.com/#/zscx" target="_blank" class="external-link external-link-with-logo">
+      <img src="/static/anbiao-logo.png" alt="安全标准" class="external-link-logo" />
+    </a>
+  </div>
+</aside>
+<script>(function(){ try{ 
+  var ps=location.pathname||'';
+  var nav=document.querySelector('.nav'); 
+  if(nav){ 
+    var links=nav.querySelectorAll('a'); 
+    links.forEach(function(a){ 
+      var href=a.getAttribute('href')||''; 
+      try{
+        var u=new URL(href, location.origin);
+        var hp=u.pathname;
+        // 高亮规则：路径一致即可
+        var match = ps.startsWith(hp);
+        if(match){ a.classList.add('active'); }
+      }catch(_){ if(ps.startsWith(href)){ a.classList.add('active'); } }
+    }); 
+  }
+  // 页面标题映射
+  var labelMap={ '/home':'首页', '/files':'检查文件', '/mines':'矿区管理', '/trash':'回收站', '/roles':'角色与用户', '/permissions':'权限管理', '/audit':'操作日志', '/settings':'系统设置', '/profile':'个人中心', '/approvals':'文件审批', '/cabinet':'电子信息柜' };
+  var label = labelMap[ps]||'';
+  var pt=document.getElementById('pageTitle'); if(pt){ pt.textContent=label; }
+}catch(e){} })();</script>
+{% endraw %}

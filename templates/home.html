@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>首页 - 煤矿文档资料管理系统</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="/static/base.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/home.css" />
+  </head>
+<body>
+  <div id="app" class="layout">
+    {% include '_layout_header_nav.html' %}
+    {% raw %}
+    <main class="content home-page">
+      <div class="container">
+        <!-- 统计卡片 - 动态布局 -->
+        <div class="stat-cards" :class="{ 'stat-cards--two': isAdmin }">
+          <div class="card">
+            <div class="title">{{uploadCardTitle}}</div>
+            <div class="metric">{{dashboard.myCount}}</div>
+          </div>
+          <div class="card">
+            <div v-if="showCompletionSelector" class="card-toolbar">
+              <div class="title">负责矿区完成率</div>
+              <div class="selector" :class="{open:completionMinePicker}" @click.stop="toggleCompletionPicker">
+                <span>{{completionMineLabel}}</span>
+                <i class="fa fa-chevron-down"></i>
+                <div v-if="completionMinePicker" class="selector-menu">
+                  <div class="selector-item" :class="{active:!completionMine}" @click.stop="selectCompletionMine('')">全部矿井</div>
+                  <div v-for="mine in mineOptions" :key="mine" class="selector-item" :class="{active:completionMine===mine}" @click.stop="selectCompletionMine(mine)">{{mine}}</div>
+                </div>
+              </div>
+            </div>
+            <div v-else class="title">负责矿区完成率</div>
+            <div class="metric success">{{dashboard.completionRate}}%</div>
+          </div>
+          <div class="card" v-if="!isAdmin">
+            <div class="title">缺失项（概览）</div>
+            <div v-if="shouldShowMissingDynamic" class="missing-list">
+              <div v-if="missingLoading" style="color:#94a3b8;padding:12px;text-align:center">统计中...</div>
+              <template v-else>
+                <div v-if="!missingItems.length" style="color:#94a3b8;padding:12px;text-align:center">暂无缺失项</div>
+                <div v-else>
+                  <div v-for="item in missingItems" :key="item.mine" class="missing-row">
+                    <strong>{{item.mine}}：</strong>
+                    <span>{{item.samples.join('、')}}</span>
+                  </div>
+                </div>
+              </template>
+            </div>
+            <div v-else style="margin-top:6px">涡北矿/机电运输检查：2<br/>涡北矿/质量标准化检查：1</div>
+          </div>
+        </div>
+        
+        <!-- 矿区管理员：检查创建与分配 -->
+        <div class="check-management-wrapper" v-if="user && user.role==='mine_admin'">
+          <div class="check-management-grid">
+            <!-- 创建检查 -->
+            <div class="management-card">
+              <div class="management-header">
+                <i class="fa fa-plus-circle"></i>
+                <h3 class="management-title">创建检查项</h3>
+              </div>
+              <div class="management-body">
+                <div class="form-group">
+                  <label>矿区</label>
+                  <select v-model="checkManagement.mine" @change="onCheckMgmtMineChange" class="form-select">
+                    <option value="">选择矿区</option>
+                    <option v-for="m in mineOptions" :key="m" :value="m">{{m}}</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>检查类型</label>
+                  <div class="input-with-btn">
+                    <select v-model="checkManagement.checkType" class="form-select">
+                      <option value="">选择检查类型</option>
+                      <option v-for="t in checkMgmtCheckTypeOptions" :key="t" :value="t">{{t}}</option>
+                    </select>
+                    <button class="btn btn-secondary" @click="promptCheckType">
+                      <i class="fa fa-plus"></i>
+                    </button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>检查项名称</label>
+                  <input v-model="checkManagement.checkName" type="text" class="form-input" placeholder="输入检查项名称" />
+                </div>
+                <button class="btn btn-primary btn-block" @click="createCheck">
+                  <i class="fa fa-check"></i> 创建检查项
+                </button>
+              </div>
+            </div>
+            
+            <!-- 分配检查 -->
+            <div class="management-card">
+              <div class="management-header">
+                <i class="fa fa-user-plus"></i>
+                <h3 class="management-title">分配检查权限</h3>
+              </div>
+              <div class="management-body">
+                <div class="form-group">
+                  <label>选择矿区</label>
+                  <select v-model="checkAssignment.mine" @change="onAssignmentMineChange" class="form-select">
+                    <option value="">选择矿区</option>
+                    <option v-for="m in mineOptions" :key="m" :value="m">{{m}}</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>选择用户</label>
+                  <div v-if="!checkAssignment.mine" class="text-muted">
+                    请先选择矿区
+                  </div>
+                  <div v-else-if="usersInMine.length === 0" class="text-muted">
+                    该矿区暂无用户
+                  </div>
+                  <select v-else v-model="checkAssignment.userId" @change="onAssignmentUserChange" class="form-select">
+                    <option value="">选择用户</option>
+                    <option v-for="u in usersInMine" :key="u.id" :value="u.id">
+                      {{u.username}} ({{u.role_label}})
+                    </option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>选择要分配的检查项</label>
+                  <div v-if="!checkAssignment.userId" class="text-muted">
+                    请先选择用户
+                  </div>
+                  <div v-else-if="checksInMine.length === 0" class="text-muted">
+                    该矿区暂无检查项
+                  </div>
+                  <div v-else class="assignment-tags">
+                    <div v-for="chk in checksInMine" :key="chk.id" 
+                         class="admin-tag" 
+                         :class="{selected: isCheckSelected(chk.id), disabled: isCheckAssigned(chk)}"
+                         @click="toggleCheckSelection(chk.id, chk)">
+                      <i class="fa fa-check" v-if="isCheckSelected(chk.id)"></i>
+                      <i class="fa fa-lock" v-else-if="isCheckAssigned(chk)"></i>
+                      <span>{{chk.category}} / {{chk.name}}</span>
+                    </div>
+                  </div>
+                </div>
+                <button class="btn btn-primary btn-block" @click="assignChecksToUser" :disabled="selectedChecks.length === 0">
+                  <i class="fa fa-link"></i> 分配检查 ({{selectedChecks.length}})
+                </button>
+                
+                <!-- 当前用户已分配的检查 -->
+                <div v-if="checkAssignment.userId && userAssignedChecks.length > 0" class="assignment-list">
+                  <div class="assignment-list-title">
+                    <i class="fa fa-list"></i> 已分配的检查
+                  </div>
+                  <div class="assignment-tags">
+                    <div v-for="chk in userAssignedChecks" :key="chk.id" class="assignment-tag">
+                      <span>{{chk.category}} / {{chk.check_name}}</span>
+                      <button @click="removeCheckFromUser(chk.id)" class="remove-btn" title="移除分配">
+                        <i class="fa fa-times"></i>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- 上传控件：仅上传员和检查管理员显示 -->
+        <div class="upload-row" v-if="user && (user.role==='uploader' || user.role==='check_admin')">
+          <div class="card" v-if="user && user.can_upload_checklist">
+            <div class="title" style="margin-bottom:8px">上传检查清单（需权限）</div>
+            <div class="upload-form">
+              <div class="form-section">
+                <label>矿区</label>
+                <div class="input-combo">
+                  <select v-model="cl.mine" @change="onMineChange">
+                    <option value="">选择矿区</option>
+                    <option v-for="m in mineOptions" :key="m" :value="m">{{m}}</option>
+                  </select>
+                  <!-- 仅系统管理员可添加矿区；矿区管理员不可添加 -->
+                  <button v-if="user && user.role==='admin'" class="btn" @click="promptMine">添加矿区</button>
+                </div>
+              </div>
+              <div class="form-section">
+                <label>检查类型</label>
+                <div class="input-combo">
+                  <select v-model="cl.checkType" @change="onCheckTypeChange">
+                    <option value="">选择检查类型</option>
+                    <option v-for="t in clCheckTypeOptions" :key="t" :value="t">{{t}}</option>
+                  </select>
+                  <!-- 仅系统管理员可添加自定义检查类型 -->
+                  <button v-if="user && user.role==='admin'" class="btn" @click="promptCheckType">其他</button>
+                </div>
+              </div>
+              <div class="form-section">
+                <label>检查项</label>
+                <select v-model="cl.check" :disabled="checksLoading || !checkOptions.length">
+                  <option value="">选择检查项</option>
+                  <option v-for="chk in checkOptions" :key="chk.id || chk.name" :value="chk.name">{{chk.name}}</option>
+                </select>
+                <div v-if="checksLoading" class="text-muted" style="margin-top:6px;font-size:13px">加载检查项中...</div>
+                <div v-else-if="cl.checkType && !checkOptions.length" class="text-muted" style="margin-top:6px;font-size:13px">该检查类型暂无可用检查项</div>
+              </div>
+            </div>
+            <div class="dropzone" :class="{drag:dragChecklist}" @dragenter.prevent="dragChecklist=true" @dragover.prevent="dragChecklist=true" @dragleave="dragChecklist=false" @drop.prevent="onDropChecklist">
+              拖拽 Excel/Word/PDF 到此上传检查清单
+            </div>
+            <div class="actions-row">
+              <input type="file" accept=".xls,.xlsx,.doc,.docx,.pdf" @change="onPickChecklist" class="btn" />
+              <button class="btn btn-primary" @click="submitChecklist">上传检查清单</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="title" style="margin-bottom:8px">上传检查文档</div>
+            <div class="dropzone" :class="{drag:dragArchive}" @dragenter.prevent="dragArchive=true" @dragover.prevent="dragArchive=true" @dragleave="dragArchive=false" @drop.prevent="onDropArchive">
+              拖拽文档到此上传（PDF/Word/图片等）
+            </div>
+            <div class="text-muted" style="margin:6px 0 0 0; font-size:13px">支持批量上传，按住 Ctrl 可在文件选择器中多选</div>
+            <div class="actions-row">
+              <input type="file" @change="onPickArchive" multiple class="btn" />
+              <button class="btn btn-primary" @click="submitArchive">上传文档</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 图表区域 - 动态显示 -->
+        <div class="chart-grid" v-if="!showCoverageChart">
+          <div class="card chart-card" v-if="!isAdmin">
+            <div class="title">近 7 天归档趋势</div>
+            <canvas id="trendChart"></canvas>
+          </div>
+          <div class="card chart-card" v-if="!showUploaderCoverageCard && !isAdmin">
+            <div class="title">负责矿区检查进度概览</div>
+            <canvas id="mineProgressChart"></canvas>
+          </div>
+          <div class="card chart-card chart-card--stack" v-if="showUploaderCoverageCard || isAdmin">
+            <div class="chart-toolbar" v-if="showCoverageSelector">
+              <div class="title">文件上传完成情况</div>
+              <div class="selector" :class="{open:coverageMinePicker}" @click.stop="toggleMinePicker">
+                <span>{{coverageMineLabel}}</span>
+                <i class="fa fa-chevron-down"></i>
+                <div v-if="coverageMinePicker" class="selector-menu">
+                  <div class="selector-item" :class="{active:!coverageMine}" @click.stop="selectCoverageMine('')">全部矿井</div>
+                  <div v-for="mine in mineOptions" :key="mine" class="selector-item" :class="{active:coverageMine===mine}" @click.stop="selectCoverageMine(mine)">{{mine}}</div>
+                </div>
+              </div>
+            </div>
+            <div class="title" v-else>文件上传完成情况</div>
+            <div class="chart-body">
+              <canvas id="leafCoverageChart"></canvas>
+              <div v-if="coverageLoading" class="chart-empty">统计中...</div>
+              <div v-else-if="!coverageItems.length" class="chart-empty">暂无可用数据</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-grid" v-else>
+          <div class="card chart-card chart-card--stack">
+            <div class="chart-toolbar" v-if="showCoverageSelector">
+              <div class="title">文件上传完成情况</div>
+              <div class="selector" :class="{open:coverageMinePicker}" @click.stop="toggleMinePicker">
+                <span>{{coverageMineLabel}}</span>
+                <i class="fa fa-chevron-down"></i>
+                <div v-if="coverageMinePicker" class="selector-menu">
+                  <div class="selector-item" :class="{active:!coverageMine}" @click.stop="selectCoverageMine('')">全部矿井</div>
+                  <div v-for="mine in mineOptions" :key="mine" class="selector-item" :class="{active:coverageMine===mine}" @click.stop="selectCoverageMine(mine)">{{mine}}</div>
+                </div>
+              </div>
+            </div>
+            <div class="title" v-else>文件上传完成情况</div>
+            <div class="chart-body">
+              <canvas id="leafCoverageChart"></canvas>
+              <div v-if="coverageLoading" class="chart-empty">统计中...</div>
+              <div v-else-if="!coverageItems.length" class="chart-empty">暂无可用数据</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 归档计划确认弹窗（需置于 #app 容器内，受 Vue 控制） -->
+        <div v-if="showPlan" style="position:fixed;inset:0;background:rgba(15,23,42,0.4);display:flex;align-items:center;justify-content:center;z-index:1000">
+          <div class="modal-card" style="max-width:800px;max-height:85vh;overflow-y:auto">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+              <div class="title" style="margin:0">归档上传确认</div>
+              <button @click="cancelArchive" style="background:none;border:none;font-size:24px;color:#94a3b8;cursor:pointer;padding:0;line-height:1;transition:color 0.2s" title="关闭">×</button>
+            </div>
+            <div class="subtitle">待归档文件及推荐路径：</div>
+            <div style="margin-bottom:16px">
+              <div v-for="(filePlan, index) in (archivePlan?.file_plans||[])" :key="filePlan.tmp_name" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:12px;position:relative">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+                  <div style="font-weight:600;color:#1e293b;font-size:14px;flex:1">{{filePlan.orig_name}}</div>
+                  <span v-if="filePlan.similarity_score !== undefined" style="font-size:12px;color:#64748b;margin-left:8px">相似度: {{(filePlan.similarity_score * 100).toFixed(0)}}%</span>
+                </div>
+                <div style="font-size:13px;color:#475569;margin-bottom:8px">
+                  <i class="fa fa-folder" style="margin-right:4px"></i>
+                  {{filePlan.suggested_path_rel || filePlan.suggested_path}}
+                </div>
+                <div v-if="filePlan.warning" style="background:#fef2f2;border:1px solid #fecaca;border-radius:4px;padding:8px;font-size:12px;color:#991b1b;margin-bottom:8px">
+                  <i class="fa fa-exclamation-triangle" style="margin-right:4px"></i>
+                  {{filePlan.warning}}
+                </div>
+                <div style="text-align:right">
+                  <button @click="openPathPicker(index)" style="padding:6px 14px;font-size:12px;background:#3b82f6;color:white;border:none;border-radius:4px;cursor:pointer;transition:background 0.2s" title="浏览目录">
+                    <i class="fa fa-folder-open" style="margin-right:4px"></i>更换路径
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn" @click="cancelArchive">取消</button>
+              <button class="btn btn-primary" @click="confirmArchive">确认归档</button>
+            </div>
+          </div>
+        </div>
+        
+        <!-- 路径选择弹窗 -->
+        <div v-if="showPathPicker" style="position:fixed;inset:0;background:rgba(15,23,42,0.5);display:flex;align-items:center;justify-content:center;z-index:1001">
+          <div class="modal-card" style="max-width:700px;max-height:80vh">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+              <div class="title" style="margin:0">选择归档路径</div>
+              <button @click="closePathPicker" style="background:none;border:none;font-size:24px;color:#94a3b8;cursor:pointer;padding:0;line-height:1" title="关闭">×</button>
+            </div>
+            <div style="font-size:13px;color:#475569;margin-bottom:12px">
+              为文件选择目标目录：<strong>{{currentPickingFile?.orig_name}}</strong>
+            </div>
+            
+            <!-- 三级选择：矿区 → 检查类型 → 检查项目 -->
+            <div style="display:flex;gap:12px;margin-bottom:16px">
+              <div style="flex:1">
+                <label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:6px">矿区</label>
+                <select v-model="selectedMine" @change="onMineChange" style="width:100%;padding:8px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px">
+                  <option value="">请选择矿区</option>
+                  <option v-for="mine in availableMines" :key="mine" :value="mine">{{mine}}</option>
+                </select>
+              </div>
+              <div style="flex:1">
+                <label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:6px">检查类型</label>
+                <select v-model="selectedCategory" @change="onCategoryChange" :disabled="!selectedMine" style="width:100%;padding:8px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px">
+                  <option value="">请选择检查类型</option>
+                  <option v-for="cat in availableCategories" :key="cat" :value="cat">{{cat}}</option>
+                </select>
+              </div>
+              <div style="flex:1">
+                <label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:6px">检查项目</label>
+                <select v-model="selectedCheck" @change="onCheckChange" :disabled="!selectedCategory" style="width:100%;padding:8px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px">
+                  <option value="">请选择检查项目</option>
+                  <option v-for="check in availableChecks" :key="check" :value="check">{{check}}</option>
+                </select>
+              </div>
+            </div>
+            
+            <!-- 目录列表 -->
+            <div style="max-height:400px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px">
+              <div v-if="loadingFolders" style="text-align:center;padding:40px;color:#94a3b8">
+                <i class="fa fa-spinner fa-spin" style="font-size:24px"></i>
+                <div style="margin-top:12px">加载目录中...</div>
+              </div>
+              <div v-else-if="!selectedCheck" style="text-align:center;padding:40px;color:#94a3b8">
+                <i class="fa fa-folder-open" style="font-size:24px"></i>
+                <div style="margin-top:12px">请先选择矿区、检查类型和检查项目</div>
+              </div>
+              <div v-else>
+                <div v-for="folder in availableFolders" :key="folder.path" @click="selectFolder(folder)" style="padding:10px;border-radius:6px;cursor:pointer;margin-bottom:4px;transition:background 0.2s;font-size:13px" :style="{background: selectedFolderPath === folder.path ? '#dbeafe' : 'transparent'}" @mouseover="$event.currentTarget.style.background='#f1f5f9'" @mouseleave="$event.currentTarget.style.background=(selectedFolderPath === folder.path ? '#dbeafe' : 'transparent')">
+                  <i class="fa fa-folder" style="color:#f59e0b;margin-right:6px"></i>
+                  {{folder.display_name}}
+                </div>
+                <div v-if="availableFolders.length === 0" style="text-align:center;padding:20px;color:#94a3b8">
+                  该检查项目下暂无目录
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn" @click="closePathPicker">取消</button>
+              <button class="btn btn-primary" @click="applySelectedPath" :disabled="!selectedFolderPath">确定</button>
+            </div>
+          </div>
+        </div>
+        
+        <!-- 上传检查清单加载框 -->
+        <div v-if="uploadingChecklist" style="position:fixed;inset:0;background:rgba(15,23,42,0.3);display:flex;align-items:center;justify-content:center;z-index:1001">
+          <div style="background:white;padding:40px 60px;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,0.3);text-align:center;min-width:320px">
+            <div style="margin-bottom:20px">
+              <div class="spinner" style="width:60px;height:60px;border:4px solid #e5e7eb;border-top-color:#3b82f6;border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto"></div>
+            </div>
+            <div style="font-size:16px;font-weight:600;color:#1f2937;margin-bottom:8px">正在上传检查清单...</div>
+            <div style="font-size:14px;color:#6b7280">请稍候，正在处理文件</div>
+          </div>
+        </div>
+        
+        <!-- 上传文档加载框 -->
+        <div v-if="uploadingArchive" style="position:fixed;inset:0;background:rgba(15,23,42,0.3);display:flex;align-items:center;justify-content:center;z-index:1001">
+          <div style="background:white;padding:40px 60px;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,0.3);text-align:center;min-width:320px">
+            <div style="margin-bottom:20px">
+              <div class="spinner" style="width:60px;height:60px;border:4px solid #e5e7eb;border-top-color:#3b82f6;border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto"></div>
+            </div>
+            <div style="font-size:16px;font-weight:600;color:#1f2937;margin-bottom:8px">正在上传文档...</div>
+            <div style="font-size:14px;color:#6b7280">请稍候，正在处理文件并生成归档计划</div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+    {% endraw %}
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data(){ return { 
+        user:(localStorage.getItem('sysUser')? JSON.parse(localStorage.getItem('sysUser')): null), 
+        dashboard:{ myCount:0, completionRate:72 }, 
+        dragChecklist:false, 
+        dragArchive:false, 
+        filesChecklist:[], 
+        filesArchive:[], 
+        cl:{ mine:'', checkType:'', check:'' }, 
+        showPlan:false, 
+        archivePlan:null, 
+        selectedPath:'',
+        showPathPicker: false,
+        currentPickingFileIndex: null,
+        currentPickingFile: null,
+        availableMines: [],
+        availableCategories: [],
+        availableChecks: [],
+        availableFolders: [],
+        selectedMine: '',
+        selectedCategory: '',
+        selectedCheck: '',
+        loadingFolders: false,
+        selectedFolderPath: null, 
+        mineOptions:[], 
+        checkMgmtCheckTypeOptions:[],  // 检查管理表单的检查类别
+        clCheckTypeOptions:[],  // 上传检查清单表单的检查类别
+        checkOptions:[], 
+        checksLoading:false, 
+        uploadingArchive:false, 
+        uploadingChecklist:false,
+        // 新增：覆盖率图表相关
+        coverageChart:null,
+        coverageItems:[],
+        coverageLoading:false,
+        coverageMine:'',
+        coverageMinePicker:false,
+        // 新增：完成率选择器
+        completionMine:'',
+        completionMinePicker:false,
+        // 新增：趋势图实例
+        trendChart:null,
+        // 新增：缺失项列表
+        missingItems:[],
+        missingLoading:false,
+        // 新增：矿区管理员-检查管理
+        checkManagement:{ mine:'', checkType:'', checkName:'' },
+        checkAssignment:{ mine:'', userId:'' },
+        availableChecksForAssignment:[],
+        availableUsers:[],
+        usersInMine:[],
+        checksInMine:[],
+        selectedChecks:[],
+        userAssignedChecks:[]
+      }},
+      computed:{
+        isAdmin(){ return this.user && this.user.role==='admin'; },
+        showCoverageChart(){ return this.user && (['mine_admin','check_admin'].includes(this.user.role) || this.user.role==='admin'); },
+        isUploader(){ return this.user && this.user.role==='uploader'; },
+        showUploaderCoverageCard(){ return this.isUploader && !this.showCoverageChart; },
+        shouldShowMissingDynamic(){ return this.showCoverageChart || (this.user && this.user.role==='uploader'); },
+        showCoverageSelector(){
+          const hasOptions = this.mineOptions && this.mineOptions.length > 1;
+          if(!hasOptions){ return false; }
+          if(this.isAdmin){ return false; }
+          return this.showCoverageChart || this.showUploaderCoverageCard;
+        },
+        coverageMineLabel(){ return this.coverageMine ? this.coverageMine : '全部矿井'; },
+        completionMineLabel(){ return this.completionMine ? this.completionMine : '全部矿井'; },
+        uploadCardTitle(){ return this.isAdmin ? '本月文件上传数量' : '我的上传（本月）'; },
+        showCompletionSelector(){ return this.isAdmin; }
+      },
+      watch: {
+        // 监听上传检查清单表单的矿区变化
+        'cl.mine': function(newVal) {
+          console.log('watch cl.mine 变化:', newVal);
+          this.cl.checkType = '';
+          this.cl.check = '';
+          this.checkOptions = [];
+          if(newVal) {
+            this.loadCheckCategories(newVal, 'cl');
+          } else {
+            this.clCheckTypeOptions = [];
+          }
+        },
+        // 监听检查管理表单的矿区变化
+        'checkManagement.mine': function(newVal) {
+          console.log('watch checkManagement.mine 变化:', newVal);
+          this.checkManagement.checkType = '';
+          this.checkManagement.checkName = '';
+          if(newVal) {
+            this.loadCheckCategories(newVal, 'checkMgmt');
+          } else {
+            this.checkMgmtCheckTypeOptions = [];
+          }
+        }
+      },
+      mounted(){
+        if(this.showCoverageChart){ this.loadCoverageChart(); }
+        else { this.loadDashboard(); }
+        this.loadMines();
+        // 检查类型在选择矿区后动态加载
+        this.refreshMyUploadCount();
+        this.refreshCompletionRate();
+        if(this.shouldShowMissingDynamic){ this.loadMissingItems(); }
+        this.$nextTick(()=>{
+          if(this.showUploaderCoverageCard){ this.loadCoverageChart(); }
+        });
+        document.addEventListener('click', this.handleGlobalClick);
+        
+        // 矿区管理员加载检查管理数据
+        if(this.user && this.user.role==='mine_admin'){
+          this.loadAvailableChecks();
+          this.loadAvailableUsers();
+        }
+      },
+      beforeUnmount(){
+        document.removeEventListener('click', this.handleGlobalClick);
+      },
+      methods:{
+        roleLabel(r){ return r==='admin'?'系统管理员':(r==='mine_admin'?'矿区管理员':(r==='check_admin'?'检查管理员':'普通上传员')) },
+        canManageChecks(){ return !!(this.user && ['admin','mine_admin'].includes(this.user.role)); },
+        logout(){ localStorage.removeItem('sysUser'); location.href='/login'; },
+        async promptMine(){
+          if(!(this.user && this.user.role==='admin')){ alert('矿区管理员不能添加矿区，请联系系统管理员'); return; }
+          const val = prompt('添加矿区', this.cl && this.cl.mine ? this.cl.mine : '');
+          if(val !== null && val.trim()){ 
+            const mineName = String(val).trim();
+            // 调用 API 创建矿区
+            try{
+              const resp = await fetch('/api/mines/create', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ level: 'mine', mine: mineName })
+              });
+              const j = await resp.json();
+              if(j && j.success){
+                alert('矿区创建成功');
+                // 添加到下拉框
+                if(!this.mineOptions.includes(mineName)){
+                  this.mineOptions.push(mineName);
+                  this.mineOptions.sort();
+                }
+                // 自动选中
+                this.cl.mine = mineName;
+              } else {
+                alert('矿区创建失败: ' + (j.error || ''));
+              }
+            } catch(e) {
+              alert('网络错误: ' + e.message);
+            }
+          }
+        },
+        promptCheckType(){
+          const val = prompt('添加检查类型', this.cl && this.cl.checkType ? this.cl.checkType : '');
+          if(val !== null && val.trim()){ 
+            const checkType = String(val).trim();
+            // 添加到两个下拉框
+            if(!this.checkMgmtCheckTypeOptions.includes(checkType)){
+              this.checkMgmtCheckTypeOptions.push(checkType);
+              this.checkMgmtCheckTypeOptions.sort();
+            }
+            if(!this.clCheckTypeOptions.includes(checkType)){
+              this.clCheckTypeOptions.push(checkType);
+              this.clCheckTypeOptions.sort();
+            }
+            // 自动选中
+            this.cl.checkType = checkType;
+            this.onCheckTypeChange();
+          }
+        },
+        async promptCheck(){
+          if(!this.canManageChecks()) { alert('仅系统管理员或矿区管理员可新增检查'); return; }
+          if(!this.cl.mine || !this.cl.checkType){ alert('请先选择矿区和检查类型'); return; }
+          const val = prompt('添加检查项', this.cl && this.cl.check ? this.cl.check : '');
+          if(val === null){ return; }
+          const name = String(val).trim();
+          if(!name){ alert('检查项名称不能为空'); return; }
+          try{
+            const resp = await fetch('/api/mines/create', {
+              method:'POST',
+              headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({
+                level: 'title',
+                mine: this.cl.mine,
+                category: this.cl.checkType,
+                title: name
+              })
+            });
+            const j = await resp.json();
+            if(j && j.success){
+              alert('检查项创建成功');
+              await this.loadChecks();
+              this.cl.check = name;
+            } else {
+              alert('创建失败: '+(j && j.error || '未知错误'));
+            }
+          }catch(e){
+            alert('创建失败: '+e.message);
+          }
+        },
+        async loadMines(){
+          try{
+            const r = await fetch('/api/mines/names');
+            const j = await r.json();
+            if(j && j.success){ this.mineOptions = (j.mines||[]).map(s=>String(s||'').trim()).filter(Boolean); }
+            else{ this.mineOptions = (this.user && Array.isArray(this.user.mines)? this.user.mines: []).map(s=>String(s).trim()).filter(Boolean); }
+          }catch(e){
+            this.mineOptions = (this.user && Array.isArray(this.user.mines)? this.user.mines: []).map(s=>String(s).trim()).filter(Boolean);
+          }
+        },
+        async loadCheckCategories(mineName, targetArray){
+          try{
+            let url = '/api/permissions/categories';
+            if(mineName){
+              url += '?mine_name=' + encodeURIComponent(mineName);
+            }
+            const r = await fetch(url);
+            const j = await r.json();
+            if(j && j.success){ 
+              const categories = (j.categories||[]).map(s=>String(s||'').trim()).filter(Boolean);
+              if(targetArray === 'checkMgmt'){
+                this.checkMgmtCheckTypeOptions = categories;
+              } else if(targetArray === 'cl'){
+                this.clCheckTypeOptions = categories;
+              }
+              console.log('检查类别加载成功 (矿区: ' + (mineName || '全部') + ', 目标: ' + targetArray + '):', categories);
+            } else {
+              if(targetArray === 'checkMgmt'){
+                this.checkMgmtCheckTypeOptions = [];
+              } else if(targetArray === 'cl'){
+                this.clCheckTypeOptions = [];
+              }
+            }
+          }catch(e){
+            console.error('加载检查类别失败:', e);
+            if(targetArray === 'checkMgmt'){
+              this.checkMgmtCheckTypeOptions = [];
+            } else if(targetArray === 'cl'){
+              this.clCheckTypeOptions = [];
+            }
+          }
+        },
+        onMineChange(){ 
+          // 已由 watch 处理，保留空方法以防其他地方调用
+        },
+        async onCheckTypeChange(){ this.cl.check=''; await this.loadChecks(); },
+        async loadChecks(){
+          this.checkOptions=[];
+          if(!this.cl.mine || !this.cl.checkType){ return; }
+          this.checksLoading=true;
+          try{
+            const url = `/api/mines/checks?mine=${encodeURIComponent(this.cl.mine)}&category=${encodeURIComponent(this.cl.checkType)}`;
+            const resp = await fetch(url);
+            const j = await resp.json();
+            if(j && j.success){
+              this.checkOptions = (j.checks||[]).map(it=>({ id:it.id, name:it.name, category:it.category, mine_name:it.mine_name }));
+              if(!this.checkOptions.find(it=>it.name===this.cl.check)){
+                this.cl.check='';
+              }
+            } else {
+              this.checkOptions=[];
+            }
+          }catch(e){
+            this.checkOptions=[];
+          } finally {
+            this.checksLoading=false;
+          }
+        },
+        onPickChecklist(e){ this.filesChecklist = Array.from(e.target.files||[]); },
+        onDropChecklist(e){ 
+          this.dragChecklist=false; 
+          const files = Array.from((e && e.dataTransfer && e.dataTransfer.files) || []);
+          this.filesChecklist = files;
+          // 若条件完整，自动提交上传
+          const doc = files.find(f=>/\.(xls|xlsx|doc|docx|pdf)$/i.test(f.name));
+          if(doc && this.cl && this.cl.mine && this.cl.checkType && this.cl.check){ this.submitChecklist(); }
+        },
+        async submitChecklist(){
+          if(!this.user || !this.user.can_upload_checklist){ alert('无权限上传检查清单'); return; }
+          const files = this.filesChecklist||[]; 
+          if(!files.length){ alert('请选择Excel、Word或PDF检查清单文件'); return; }
+          const doc = files.find(f=>/\.(xls|xlsx|doc|docx|pdf)$/i.test(f.name)); 
+          if(!doc){ alert('请选择Excel、Word或PDF文件'); return; }
+          if(!this.cl.mine || !this.cl.checkType || !this.cl.check){ alert('请先选择矿区、检查类型和检查项'); return; }
+          
+          this.uploadingChecklist = true;
+          try {
+            const fd = new FormData(); 
+            fd.append('checklist_file', doc); 
+            fd.append('mine_name', this.cl.mine||''); 
+            fd.append('check_type', this.cl.checkType||''); 
+            fd.append('check_name', this.cl.check||'');
+            
+            const resp = await fetch('/api/upload/checklist', { method:'POST', body: fd }); 
+            const j = await resp.json();
+            
+            if(!(j && j.success)){ 
+              alert('检查清单上传失败: '+(j.error||'')); 
+              return; 
+            }
+            
+            alert('检查清单上传成功'); 
+            this.filesChecklist=[];
+            
+            // 如果需要刷新session（因为创建了新的检查权限）
+            if(j.need_refresh_session){ 
+              try {
+                const r = await fetch('/api/auth/refresh', { method:'POST' }); 
+                const rj = await r.json();
+                if(rj && rj.success && rj.user){ 
+                  this.user = rj.user; 
+                  console.log('Session已刷新，新的检查权限已生效');
+                }
+              } catch(e){ console.error('刷新session失败:', e); }
+            }
+            
+            // 上传成功后刷新页面
+            setTimeout(() => {
+              location.reload();
+            }, 500);
+          } catch(e) {
+            alert('上传失败: ' + e.message);
+          } finally {
+            this.uploadingChecklist = false;
+          }
+        },
+        onPickArchive(e){ this.filesArchive = Array.from(e.target.files||[]); },
+        onDropArchive(e){ 
+          this.dragArchive=false; 
+          const files = Array.from((e && e.dataTransfer && e.dataTransfer.files) || []);
+          this.filesArchive = files; 
+          // 自动提交上传
+          if(files && files.length){ this.submitArchive(); }
+        },
+        async submitArchive(){
+          const files = this.filesArchive||[]; 
+          if(!files.length){ alert('请选择上传的文档'); return; }
+          
+          // 显示加载状态
+          this.uploadingArchive = true;
+          
+          try {
+            const fd = new FormData(); 
+            files.forEach(f=>fd.append('archive_file', f));
+            
+            const resp = await fetch('/api/upload/archive', { method:'POST', body: fd }); 
+            const j = await resp.json();
+            
+            if(!(j && j.success)){ 
+              alert('归档上传失败: '+(j.error||'')); 
+              return; 
+            }
+            
+            // 打开确认计划弹窗
+            this.filesArchive=[]; 
+            this.archivePlan = (j.plan||{}); 
+            // 不再使用单一的 selectedPath，每个文件有自己的路径
+            this.showPlan = true;
+          } catch(e) {
+            alert('上传失败: ' + e.message);
+          } finally {
+            // 隐藏加载状态
+            this.uploadingArchive = false;
+          }
+        },
+        loadDashboard(){
+          if(this.isAdmin){
+            this.loadCoverageChart();
+            return;
+          }
+          const trendCtx=document.getElementById('trendChart');
+          if(trendCtx){
+            if(this.user && this.user.role==='uploader'){
+              this.renderTrendFromApi(trendCtx);
+            } else {
+              this.renderStaticTrend(trendCtx);
+            }
+          }
+          const mineCanvas=document.getElementById('mineProgressChart');
+          if(mineCanvas && !this.showUploaderCoverageCard){
+            new Chart(mineCanvas,{
+              type:'pie',
+              data:{ labels:['机电运输检查','质量标准化检查'], datasets:[{ data:[72,65], backgroundColor:['#34d399','#f59e0b'] }] },
+              options:{ maintainAspectRatio:false, plugins:{ legend:{ position:'bottom' } } }
+            });
+          }
+        },
+        drawTrendChart(canvas, labels, data){
+          if(this.trendChart){ this.trendChart.destroy(); this.trendChart=null; }
+          const dataset = Array.isArray(data)? data: [];
+          this.trendChart = new Chart(canvas,{
+            type:'line',
+            data:{ labels: Array.isArray(labels)? labels: [], datasets:[{ label:'归档数', data:dataset, borderColor:'#2563eb', backgroundColor:'rgba(37,99,235,0.1)', fill:true, tension:0.35, pointRadius:3 }] },
+            options:{
+              maintainAspectRatio:false,
+              plugins:{ legend:{ display:false } },
+              scales:{
+                x:{ ticks:{ color:'#475569' }, grid:{ display:false } },
+                y:{ beginAtZero:true, ticks:{ color:'#475569', precision:0 } }
+              }
+            }
+          });
+        },
+        renderStaticTrend(canvas){
+          const labels=['近7天','近6天','近5天','近4天','近3天','近2天','近1天'];
+          const data=[2,3,4,6,5,3,4];
+          this.drawTrendChart(canvas, labels, data);
+        },
+        async renderTrendFromApi(canvas){
+          try{
+            const resp = await fetch('/api/stats/my-trend7');
+            const data = await resp.json();
+            if(data && data.success && Array.isArray(data.labels) && Array.isArray(data.data)){
+              this.drawTrendChart(canvas, data.labels, data.data);
+              return;
+            }
+          }catch(err){
+            console.warn('[dashboard] trend fetch failed', err);
+          }
+          this.renderStaticTrend(canvas);
+        },
+        async refreshMyUploadCount(){
+          if(!this.user){ this.dashboard.myCount = 0; return; }
+          try{
+            const resp = await fetch('/api/stats/my-uploads');
+            const data = await resp.json();
+            if(data && data.success){
+              const val = Number(data.myCount);
+              this.dashboard.myCount = Number.isFinite(val) && val >= 0 ? val : 0;
+            }
+          }catch(err){
+            console.warn('[dashboard] my-uploads fetch failed', err);
+          }
+        },
+        async loadCoverageChart(){
+          const canvas=document.getElementById('leafCoverageChart');
+          if(!canvas){ return; }
+          this.coverageLoading=true;
+          try{
+            const params = new URLSearchParams();
+            if(this.coverageMine){ params.set('mine', this.coverageMine); }
+            const url = params.toString()? `/api/stats/leaf-coverage?${params}`: '/api/stats/leaf-coverage';
+            const resp=await fetch(url);
+            const data=await resp.json();
+            if(!(data && data.success)){
+              this.coverageItems=[];
+              this.dashboard.completionRate = 0;
+              if(this.coverageChart){ this.coverageChart.destroy(); this.coverageChart=null; }
+              return;
+            }
+            this.coverageItems=Array.isArray(data.items)? data.items: [];
+            const apiRate = Number(data.completion_rate);
+            if(Number.isFinite(apiRate)){
+              this.dashboard.completionRate = Math.round(apiRate);
+            } else {
+              this.updateCompletionRateFromCoverage();
+            }
+            if(this.coverageChart){ this.coverageChart.destroy(); this.coverageChart=null; }
+            if(!this.coverageItems.length){
+              const ctx=canvas.getContext('2d');
+              ctx && ctx.clearRect(0,0,canvas.width,canvas.height);
+              return;
+            }
+            const labels=this.coverageItems.map(it=>it.parent||'');
+            const withPhotos=this.coverageItems.map(it=>it.with_photos||0);
+            const empty=this.coverageItems.map(it=>it.empty||0);
+            const total=this.coverageItems.map(it=>it.total||0);
+            this.coverageChart=new Chart(canvas,{
+              type:'bar',
+              data:{ labels, datasets:[
+                { label:'已上传文件', data:withPhotos, backgroundColor:'rgba(249,115,22,0.9)', borderColor:'#ea580c', borderWidth:1, borderRadius:6, borderSkipped:false, stack:'coverage' },
+                { label:'未上传文件', data:empty, backgroundColor:'rgba(99,102,241,0.9)', borderColor:'#4f46e5', borderWidth:1, borderRadius:6, borderSkipped:false, stack:'coverage' }
+              ] },
+              options:{
+                maintainAspectRatio:false,
+                responsive:true,
+                layout:{ padding:{ top:8, bottom:8, left:4, right:4 } },
+                scales:{
+                  x:{
+                    stacked:true,
+                    ticks:{ autoSkip:false, maxRotation:45, minRotation:25, color:'#475569', font:{ size:11 } },
+                    grid:{ display:false }
+                  },
+                  y:{
+                    stacked:true,
+                    beginAtZero:true,
+                    ticks:{ color:'#475569', precision:0 },
+                    grid:{ color:'rgba(148,163,184,0.2)', drawBorder:false }
+                  }
+                },
+                plugins:{
+                  legend:{ position:'bottom', labels:{ color:'#475569', usePointStyle:true } },
+                  tooltip:{
+                    backgroundColor:'rgba(15,23,42,0.9)',
+                    titleFont:{ size:13 },
+                    callbacks:{
+                      label(ctx){
+                        const parsed=ctx.parsed;
+                        const value=(parsed && typeof parsed==='object' && 'y' in parsed)? parsed.y: parsed;
+                        const sum=total[ctx.dataIndex] || 0;
+                        const pct=sum? ((value||0)/sum*100).toFixed(1)+'%':'0%';
+                        return `${ctx.dataset.label}: ${value ?? 0} (${pct})`;
+                      }
+                    }
+                  }
+                }
+              }
+            });
+          }catch(err){
+            console.error('[leafCoverage] load failed', err);
+            this.coverageItems=[];
+            this.dashboard.completionRate = 0;
+            if(this.coverageChart){ this.coverageChart.destroy(); this.coverageChart=null; }
+          }finally{
+            this.coverageLoading=false;
+          }
+        },
+        async loadMissingItems(){
+          if(!this.shouldShowMissingDynamic){ return; }
+          this.missingLoading = true;
+          try{
+            const resp = await fetch('/api/stats/missing-leaves');
+            const data = await resp.json();
+            if(data && data.success && Array.isArray(data.items)){
+              this.missingItems = data.items.filter(it=>Array.isArray(it.samples) && it.samples.length).slice(0,5);
+            } else {
+              this.missingItems = [];
+            }
+          }catch(err){
+            console.warn('[dashboard] missing-leaves fetch failed', err);
+            this.missingItems = [];
+          }finally{
+            this.missingLoading = false;
+          }
+        },
+        async refreshCompletionRate(){
+          if(!this.user){ this.dashboard.completionRate = 0; return; }
+          try{
+            const params = new URLSearchParams();
+            if(this.completionMine){ params.set('mine', this.completionMine); }
+            const url = params.toString()? `/api/stats/completion-rate?${params}`: '/api/stats/completion-rate';
+            const resp = await fetch(url);
+            const data = await resp.json();
+            if(data && data.success){
+              const val = Number(data.completion_rate);
+              this.dashboard.completionRate = Number.isFinite(val)? Math.round(val): 0;
+            }
+          }catch(err){
+            console.warn('[dashboard] completion-rate fetch failed', err);
+          }
+        },
+        updateCompletionRateFromCoverage(){
+          if(!this.coverageItems || !this.coverageItems.length){ this.dashboard.completionRate=0; return; }
+          let totalWith=0, totalSum=0;
+          for(const it of this.coverageItems){
+            const w=Number(it.with_photos)||0;
+            const t=Number(it.total)||0;
+            totalWith += w;
+            totalSum += t;
+          }
+          this.dashboard.completionRate = totalSum? Math.round(100*totalWith/totalSum): 0;
+        },
+        toggleMinePicker(){
+          this.coverageMinePicker = !this.coverageMinePicker;
+        },
+        selectCoverageMine(mine){
+          this.coverageMine = mine;
+          this.coverageMinePicker = false;
+          this.loadCoverageChart();
+        },
+        toggleCompletionPicker(){
+          this.completionMinePicker = !this.completionMinePicker;
+        },
+        selectCompletionMine(mine){
+          this.completionMine = mine;
+          this.completionMinePicker = false;
+          this.refreshCompletionRate();
+          this.loadMissingItems();
+        },
+
+        handleGlobalClick(){
+          if(this.coverageMinePicker){ this.coverageMinePicker = false; }
+          if(this.completionMinePicker){ this.completionMinePicker = false; }
+        },
+        async confirmArchive(){
+          if(!this.archivePlan || !this.archivePlan.plan_id){ alert('计划无效'); return; }
+          
+          // 构建每个文件的路径映射
+          const file_paths = {};
+          (this.archivePlan.file_plans || []).forEach(fp => {
+            file_paths[fp.tmp_name] = fp.suggested_path;
+          });
+          
+          const payload = { 
+            plan_id: this.archivePlan.plan_id, 
+            file_paths: file_paths  // 传递每个文件的目标路径
+          };
+          
+          const resp = await fetch('/api/files/archive/confirm',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+          const j = await resp.json();
+          if(!(j&&j.success)){
+            alert('确认失败: '+(j&&j.error||''));
+            return;
+          }
+          
+          // 构建详细的提示消息
+          let message = j.message || `归档成功：处理 ${j.count||0} 个文件`;
+          
+          // 显示成功消息
+          alert(message);
+          
+          this.showPlan=false; 
+          this.archivePlan=null; 
+          this.selectedPath='';
+          
+          // 归档成功后刷新页面
+          setTimeout(() => {
+            location.reload();
+          }, 500);
+        },
+        async cancelArchive(){
+          // 取消归档时清理临时文件
+          if(this.archivePlan && this.archivePlan.plan_id){
+            try {
+              await fetch('/api/files/archive/cancel', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ plan_id: this.archivePlan.plan_id })
+              });
+            } catch(e) {
+              console.error('清理临时文件失败:', e);
+            }
+          }
+          
+          // 关闭弹窗并重置状态
+          this.showPlan = false;
+          this.archivePlan = null;
+          this.selectedPath = '';
+        },
+        async openPathPicker(fileIndex){
+          this.currentPickingFileIndex = fileIndex;
+          this.currentPickingFile = this.archivePlan.file_plans[fileIndex];
+          this.selectedFolderPath = this.currentPickingFile.suggested_path;
+          this.showPathPicker = true;
+          
+          // 重置选择
+          this.selectedMine = '';
+          this.selectedCategory = '';
+          this.selectedCheck = '';
+          this.availableCategories = [];
+          this.availableChecks = [];
+          this.availableFolders = [];
+          
+          // 加载矿区列表
+          this.loadingFolders = true;
+          try {
+            const resp = await fetch('/api/files/archive-structure');
+            const j = await resp.json();
+            if(j && j.success){
+              this.availableMines = j.mines || [];
+              
+              // 如果当前路径有效，尝试自动选中对应的矿区、类型、检查项
+              if(this.currentPickingFile.suggested_path_rel){
+                const parts = this.currentPickingFile.suggested_path_rel.split('/');
+                if(parts.length >= 3){
+                  this.selectedMine = parts[0];
+                  await this.onMineChange();
+                  this.selectedCategory = parts[1];
+                  await this.onCategoryChange();
+                  this.selectedCheck = parts[2];
+                  await this.onCheckChange();
+                }
+              }
+            } else {
+              alert('加载矿区列表失败: ' + (j.error || ''));
+            }
+          } catch(e){
+            console.error('加载矿区列表失败:', e);
+            alert('加载矿区列表失败');
+          } finally {
+            this.loadingFolders = false;
+          }
+        },
+        async onMineChange(){
+          this.selectedCategory = '';
+          this.selectedCheck = '';
+          this.availableCategories = [];
+          this.availableChecks = [];
+          this.availableFolders = [];
+          this.selectedFolderPath = null;
+          
+          if(!this.selectedMine) return;
+          
+          this.loadingFolders = true;
+          try {
+            const resp = await fetch(`/api/files/archive-structure?mine=${encodeURIComponent(this.selectedMine)}`);
+            const j = await resp.json();
+            if(j && j.success){
+              this.availableCategories = j.categories || [];
+            }
+          } catch(e){
+            console.error('加载检查类型失败:', e);
+          } finally {
+            this.loadingFolders = false;
+          }
+        },
+        async onCategoryChange(){
+          this.selectedCheck = '';
+          this.availableChecks = [];
+          this.availableFolders = [];
+          this.selectedFolderPath = null;
+          
+          if(!this.selectedCategory) return;
+          
+          this.loadingFolders = true;
+          try {
+            const resp = await fetch(`/api/files/archive-structure?mine=${encodeURIComponent(this.selectedMine)}&category=${encodeURIComponent(this.selectedCategory)}`);
+            const j = await resp.json();
+            if(j && j.success){
+              this.availableChecks = j.checks || [];
+            }
+          } catch(e){
+            console.error('加载检查项目失败:', e);
+          } finally {
+            this.loadingFolders = false;
+          }
+        },
+        async onCheckChange(){
+          this.availableFolders = [];
+          this.selectedFolderPath = null;
+          
+          if(!this.selectedCheck) return;
+          
+          this.loadingFolders = true;
+          try {
+            const resp = await fetch(`/api/files/archive-structure?mine=${encodeURIComponent(this.selectedMine)}&category=${encodeURIComponent(this.selectedCategory)}&check=${encodeURIComponent(this.selectedCheck)}`);
+            const j = await resp.json();
+            if(j && j.success){
+              this.availableFolders = j.folders || [];
+            }
+          } catch(e){
+            console.error('加载目录失败:', e);
+          } finally {
+            this.loadingFolders = false;
+          }
+        },
+        closePathPicker(){
+          this.showPathPicker = false;
+          this.currentPickingFileIndex = null;
+          this.currentPickingFile = null;
+          this.selectedMine = '';
+          this.selectedCategory = '';
+          this.selectedCheck = '';
+          this.selectedFolderPath = null;
+          this.availableMines = [];
+          this.availableCategories = [];
+          this.availableChecks = [];
+          this.availableFolders = [];
+        },
+        selectFolder(folder){
+          this.selectedFolderPath = folder.path;
+        },
+        applySelectedPath(){
+          if(this.currentPickingFileIndex !== null && this.selectedFolderPath){
+            // 更新该文件的目标路径
+            this.archivePlan.file_plans[this.currentPickingFileIndex].suggested_path = this.selectedFolderPath;
+            // 构建显示用的相对路径
+            const selectedFolder = this.availableFolders.find(f => f.path === this.selectedFolderPath);
+            if(selectedFolder){
+              this.archivePlan.file_plans[this.currentPickingFileIndex].suggested_path_rel = 
+                `${this.selectedMine}/${this.selectedCategory}/${this.selectedCheck}/${selectedFolder.display_name}`;
+            }
+            // 清除警告（用户手动选择）
+            this.archivePlan.file_plans[this.currentPickingFileIndex].warning = null;
+          }
+          this.closePathPicker();
+        },
+        // ===== 矿区管理员：检查管理方法 =====
+        onCheckMgmtMineChange(){
+          // 已由 watch 处理，保留空方法以防其他地方调用
+        },
+        async createCheck(){
+          if(!this.checkManagement.mine || !this.checkManagement.checkType || !this.checkManagement.checkName){
+            alert('请填写完整的矿区、检查类型和检查项名称');
+            return;
+          }
+          try{
+            // 1. 调用 /api/mines/create 创建检查（与roles页面一致）
+            const resp = await fetch('/api/mines/create', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                level: 'title',
+                mine: this.checkManagement.mine,
+                category: this.checkManagement.checkType,
+                title: this.checkManagement.checkName
+              })
+            });
+            const j = await resp.json();
+            if(j && j.success){
+              alert('检查项创建成功');
+              this.checkManagement.checkName = '';
+              this.loadAvailableChecks();
+            } else {
+              alert('创建失败: ' + (j.error || '未知错误'));
+            }
+          }catch(e){
+            alert('创建失败: ' + e.message);
+          }
+        },
+        async loadAvailableChecks(){
+          try{
+            const resp = await fetch('/api/permissions/checks');
+            const j = await resp.json();
+            if(j && j.success){
+              this.availableChecksForAssignment = j.checks || [];
+            }
+          }catch(e){
+            console.error('加载检查列表失败:', e);
+          }
+        },
+        async loadAvailableUsers(){
+          try{
+            const resp = await fetch('/api/users/');
+            const j = await resp.json();
+            if(j && j.success){
+              this.availableUsers = (j.users || []).map(u => ({
+                ...u,
+                role_label: this.roleLabel(u.role)
+              }));
+              console.log('加载用户列表成功:', this.availableUsers.length, '个用户');
+            } else {
+              console.error('加载用户列表失败:', j);
+            }
+          }catch(e){
+            console.error('加载用户列表失败:', e);
+          }
+        },
+        // === 分配检查相关方法 ===
+        onAssignmentMineChange(){
+          console.log('选择矿区:', this.checkAssignment.mine);
+          this.checkAssignment.userId = '';
+          this.selectedChecks = [];
+          this.usersInMine = [];
+          this.checksInMine = [];
+          this.userAssignedChecks = [];
+          
+          if(!this.checkAssignment.mine){ return; }
+          
+          // 筛选该矿区下的用户（排除系统管理员和矿区管理员）
+          this.usersInMine = this.availableUsers.filter(u => {
+            // 排除系统管理员和矿区管理员
+            if(u.role === 'admin' || u.role === 'mine_admin'){ return false; }
+            if(!u.mines || !Array.isArray(u.mines)){ return false; }
+            return u.mines.indexOf(this.checkAssignment.mine) !== -1;
+          }).map(u => ({
+            ...u,
+            role_label: this.roleLabel(u.role)
+          }));
+          
+          console.log('该矿区用户数:', this.usersInMine.length);
+          console.log('用户列表:', this.usersInMine);
+          
+          // 筛选该矿区的检查项
+          this.checksInMine = this.availableChecksForAssignment.filter(c => 
+            c.mine_name === this.checkAssignment.mine
+          );
+          
+          console.log('该矿区检查项数:', this.checksInMine.length);
+        },
+        onAssignmentUserChange(){
+          this.selectedChecks = [];
+          this.userAssignedChecks = [];
+          
+          if(!this.checkAssignment.userId){ return; }
+          
+          // 获取该用户已分配的检查
+          const selectedUser = this.availableUsers.find(u => u.id == this.checkAssignment.userId);
+          if(!selectedUser){ return; }
+          
+          // 从 user_checks 获取该用户在当前矿区的已分配检查
+          this.userAssignedChecks = (selectedUser.checks || []).filter(ck => 
+            ck.mine_name === this.checkAssignment.mine
+          );
+        },
+        isCheckSelected(checkId){
+          return this.selectedChecks.indexOf(checkId) !== -1;
+        },
+        isCheckAssigned(check){
+          return this.userAssignedChecks.some(ck => 
+            ck.category === check.category && ck.check_name === check.name
+          );
+        },
+        toggleCheckSelection(checkId, check){
+          // 如果已分配，不允许再次选择
+          if(this.isCheckAssigned(check)){ return; }
+          
+          const idx = this.selectedChecks.indexOf(checkId);
+          if(idx === -1){
+            this.selectedChecks.push(checkId);
+          } else {
+            this.selectedChecks.splice(idx, 1);
+          }
+        },
+        async assignChecksToUser(){
+          if(!this.checkAssignment.userId || this.selectedChecks.length === 0){
+            alert('请选择用户和至少一个检查项');
+            return;
+          }
+          
+          try{
+            // 准备要分配的检查项数据
+            const items = this.selectedChecks.map(checkId => {
+              const check = this.checksInMine.find(c => c.id === checkId);
+              return {
+                mine_name: check.mine_name,
+                category: check.category,
+                check_name: check.name,
+                mine_id: check.mine_id,
+                check_id: check.id
+              };
+            });
+            
+            const resp = await fetch('/api/permissions/user-checks/assign', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                user_id: this.checkAssignment.userId,
+                items: items
+              })
+            });
+            
+            const j = await resp.json();
+            if(j && j.success){
+              alert(`成功分配 ${this.selectedChecks.length} 个检查项`);
+              this.selectedChecks = [];
+              // 重新加载用户列表以更新分配情况
+              await this.loadAvailableUsers();
+              this.onAssignmentUserChange();
+            } else {
+              alert('分配失败: ' + (j.error || '未知错误'));
+            }
+          }catch(e){
+            alert('分配失败: ' + e.message);
+          }
+        },
+        async removeCheckFromUser(checkRecordId){
+          if(!confirm('确定要移除此检查的分配吗？')){ return; }
+          
+          try{
+            const resp = await fetch('/api/permissions/user-checks/remove', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                user_id: this.checkAssignment.userId,
+                items: [{ id: checkRecordId }]
+              })
+            });
+            const j = await resp.json();
+            if(j && j.success){
+              alert('移除成功');
+              // 重新加载用户列表以更新分配情况
+              await this.loadAvailableUsers();
+              this.onAssignmentUserChange();
+            } else {
+              alert('移除失败: ' + (j.error || '未知错误'));
+            }
+          }catch(e){
+            alert('移除失败: ' + e.message);
+          }
+        }
+      }
+    }).mount('#app');
+  </script>
+  </body>
+  </html>

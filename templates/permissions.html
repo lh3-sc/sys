@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>权限管理 - 基于多模态信息交互的煤矿文档资料智能管理系统</title>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js" onerror="(function(){var s=document.createElement('script');s.src='https://unpkg.com/vue@3/dist/vue.global.prod.js';document.head.appendChild(s);})();"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="/static/base.css" />
+  <link rel="stylesheet" href="/static/permissions.css" />
+  <!-- 样式已迁移至 /static/permissions.css -->
+</head>
+<body>
+<div id="app" class="layout">
+  {% include '_layout_header_nav.html' %}
+  <main class="content permissions-page">
+      <div v-if="error" class="error">
+        <i class="fas fa-exclamation-circle"></i>
+        <span v-text="error"></span>
+      </div>
+      
+      <div class="tabs">
+        <button class="tab" :class="{active: activeTab==='overview'}" @click="activeTab='overview'">
+          <i class="fas fa-chart-pie"></i> 概览
+        </button>
+        <button class="tab" :class="{active: activeTab==='permissions'}" @click="activeTab='permissions'">
+          <i class="fas fa-key"></i> 所有权限
+        </button>
+        <button class="tab" :class="{active: activeTab==='matrix'}" @click="activeTab='matrix'">
+          <i class="fas fa-table"></i> 权限矩阵
+        </button>
+      </div>
+      
+      <!-- 概览标签 -->
+      <div v-if="activeTab==='overview'" class="tab-content">
+        <div class="stats-grid compact">
+          <div class="stat-card plain">
+            <div class="stat-label">系统角色</div>
+            <div class="stat-value" v-text="roles.length"></div>
+          </div>
+          <div class="stat-card plain">
+            <div class="stat-label">系统权限</div>
+            <div class="stat-value" v-text="totalPermissions"></div>
+          </div>
+          <div class="stat-card plain">
+            <div class="stat-label">权限分类</div>
+            <div class="stat-value" v-text="categoryCount"></div>
+          </div>
+          <div class="stat-card plain">
+            <div class="stat-label">最多权限（管理员）</div>
+            <div class="stat-value" v-text="maxPermissions"></div>
+          </div>
+        </div>
+
+        <div class="card overview-card">
+          <div class="card-title">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <i class="fas fa-user-shield"></i>
+              角色概览
+            </div>
+            <div v-if="isAdmin" style="display: flex; gap: 10px;">
+              <template v-if="!roleSelectionMode">
+                <button @click="openCreateRole" class="btn btn-primary">
+                  <i class="fas fa-plus"></i>
+                  创建角色
+                </button>
+                <button @click="openDeleteRole" class="btn btn-danger">
+                  <i class="fas fa-trash"></i>
+                  删除角色
+                </button>
+              </template>
+              <template v-else>
+                <button class="btn btn-danger" @click="confirmDeleteRoleSelection" :disabled="selectedRoleIdsForDelete.length===0">
+                  <i class="fas fa-trash"></i> 确认删除
+                </button>
+                <button class="btn" @click="cancelDeleteRoleSelection">取消</button>
+              </template>
+            </div>
+          </div>
+          <div class="role-grid">
+            <div v-for="role in roles" :key="role.id" class="role-card-row">
+              <label v-if="roleSelectionMode" class="inline-checkbox">
+                <input type="checkbox" :value="role.id" v-model="selectedRoleIdsForDelete" :disabled="role.name==='admin'">
+              </label>
+              <div class="role-card" @click="roleSelectionMode ? null : editRole(role)" style="cursor: pointer;">
+              <div class="role-header">
+                <div class="role-name" v-text="getRoleName(role.name)"></div>
+                <div class="role-badge" :class="role.name" v-text="role.name"></div>
+              </div>
+              <div class="role-desc" v-text="role.description"></div>
+              <div class="perm-count" @click.stop="showRolePermissions(role)" role="button" tabindex="0">
+                <i class="fas fa-key"></i>
+                <strong v-text="role.permission_count"></strong> 个权限
+              </div>
+              <div class="perm-categories">
+                <span v-for="cat in getCategories(role.permissions)" :key="cat" 
+                      class="category-tag" :class="cat"
+                      @click.stop="showCategoryPermissions(role, cat)"
+                      role="button"
+                      tabindex="0">
+                  <span v-text="getCategoryName(cat)"></span>
+                </span>
+              </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 权限矩阵标签 -->
+      <div v-if="activeTab==='matrix'" class="tab-content">
+        <div class="card">
+          <div class="card-title" style="justify-content: flex-start;">
+            <i class="fas fa-table"></i>
+            权限矩阵
+          </div>
+          <div class="permission-matrix">
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th class="matrix-perm-header">权限</th>
+                  <th class="matrix-desc-header">描述</th>
+                  <th class="matrix-role-header" v-for="role in roles" :key="role.id">
+                    <span v-text="getRoleName(role.name)"></span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="perm in allPermissions" :key="perm.id" class="matrix-row">
+                  <td>
+                    <div><strong v-text="perm.display_name"></strong></div>
+                    <div class="perm-code" v-text="perm.name"></div>
+                  </td>
+                  <td class="matrix-desc" v-text="perm.description || '无'"></td>
+                  <td class="perm-check" v-for="role in roles" :key="role.id">
+                    <i class="fas" :class="hasPermission(role, perm.id) ? 'fa-check' : 'fa-xmark'"></i>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 所有权限标签 -->
+      <div v-if="activeTab==='permissions'" class="tab-content">
+        <div v-for="(perms, category) in permissionsByCategory" :key="category" class="card">
+          <div class="card-title">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <i class="fas" :class="getCategoryIcon(category)"></i>
+              <span v-text="getCategoryName(category)"></span>
+              <span class="perm-count-badge" v-text="perms.length + ' 个权限'"></span>
+            </div>
+            <div v-if="isAdmin" style="display: flex; gap: 10px;">
+              <template v-if="permDeleteSelectionCategory !== category">
+                <button @click="openCreatePermission(category)" class="btn btn-primary">
+                  <i class="fas fa-plus"></i>
+                  创建权限
+                </button>
+                <button @click="openDeletePermission(category)" class="btn btn-danger">
+                  <i class="fas fa-trash"></i>
+                  删除权限
+                </button>
+              </template>
+              <template v-else>
+                <button class="btn btn-danger" @click="confirmDeletePermissionSelection" :disabled="selectedPermIdsForDelete.length===0">
+                  <i class="fas fa-trash"></i> 确认删除
+                </button>
+                <button class="btn" @click="cancelDeletePermissionSelection">取消</button>
+              </template>
+            </div>
+          </div>
+          <div class="perm-list">
+            <div v-for="perm in perms" :key="perm.id" class="perm-item-row">
+              <label v-if="permDeleteSelectionCategory===category" class="inline-checkbox">
+                <input type="checkbox" :value="perm.id" v-model="selectedPermIdsForDelete">
+              </label>
+              <div class="perm-item" @click="permDeleteSelectionCategory===category ? null : editPermission(perm)" role="button" tabindex="0">
+                <i class="perm-icon fas" :class="getPermissionIcon(perm.name)"></i>
+                <div class="perm-info">
+                  <div class="perm-name" v-text="perm.display_name"></div>
+                  <div class="perm-desc" v-text="perm.description || perm.name"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <div v-if="loading" class="loading">
+        <i class="fas fa-spinner fa-spin"></i> 加载中...
+      </div>
+      <!-- Permission Detail Modal -->
+      <div class="perm-modal-backdrop" v-if="permissionModalVisible" @click.self="closePermission">
+        <div class="perm-modal" role="dialog" aria-modal="true">
+          <div class="perm-modal-header">
+            <i class="fas fa-key"></i>
+            <div class="perm-modal-title" v-text="selectedPermission?.display_name || selectedPermission?.name"></div>
+            <button class="perm-modal-close" @click="closePermission" aria-label="关闭"><i class="fas fa-xmark"></i></button>
+          </div>
+          <div class="perm-modal-body">
+            <div class="perm-detail-row">
+              <span class="label">英文标识</span>
+              <input v-if="isAdmin && isEditingPermission" type="text" v-model="editingPermissionData.name" class="form-input" readonly style="background: #f1f5f9; cursor: not-allowed;" />
+              <span v-else class="value" v-text="selectedPermission?.name"></span>
+            </div>
+            <div class="perm-detail-row">
+              <span class="label">显示名称</span>
+              <input v-if="isAdmin && isEditingPermission" type="text" v-model="editingPermissionData.display_name" class="form-input" />
+              <span v-else class="value" v-text="selectedPermission?.display_name"></span>
+            </div>
+            <div class="perm-detail-row">
+              <span class="label">描述</span>
+              <textarea v-if="isAdmin && isEditingPermission" v-model="editingPermissionData.description" class="form-input" rows="3"></textarea>
+              <span v-else class="value" v-text="selectedPermission?.description || '无'"></span>
+            </div>
+            <div class="perm-detail-row">
+              <span class="label">分类</span>
+              <select v-if="isAdmin && isEditingPermission" v-model="editingPermissionData.category" class="form-select">
+                <option value="file">文件</option>
+                <option value="folder">文件夹</option>
+                <option value="user">用户管理</option>
+                <option value="system">系统</option>
+                <option value="checklist">检查清单</option>
+              </select>
+              <span v-else-if="selectedPermission && selectedPermission.category" class="value" v-text="getCategoryName(selectedPermission.category)"></span>
+              <span v-else class="value text-muted">未分类</span>
+            </div>
+            <div class="perm-detail-section">
+              <div class="section-title">
+                <i class="fas fa-user-shield"></i> 拥有该权限的角色
+                <span v-if="isAdmin && !isEditingPermission" class="edit-hint">(点击编辑可修改)</span>
+              </div>
+              <div class="role-tags">
+                <span v-for="role in roles" :key="role.id" 
+                      class="role-tag clickable"
+                      :class="[role.name, {selected: isRoleSelected(role), dimmed: isAdmin && isEditingPermission && !isRoleSelected(role)}]"
+                      @click="isAdmin && isEditingPermission ? toggleRolePermission(role) : null"
+                      :style="isAdmin && isEditingPermission ? 'cursor: pointer;' : ''">
+                  <i v-if="isAdmin && isEditingPermission" class="fas fa-check" :class="{visible: isRoleSelected(role)}"></i>
+                  <span v-text="getRoleName(role.name)"></span>
+                </span>
+                <span v-if="!isEditingPermission && rolesWithSelected.length===0" class="text-muted">无角色</span>
+              </div>
+            </div>
+          </div>
+          <div class="perm-modal-footer">
+            <template v-if="isAdmin && isEditingPermission">
+              <button class="btn btn-primary" @click="savePermissionFromModal">保存</button>
+              <button class="btn" @click="cancelEditPermission">取消</button>
+            </template>
+            <template v-else-if="isAdmin">
+              <button class="btn btn-primary" @click="startEditPermission">编辑</button>
+              <button class="btn" @click="closePermission">关闭</button>
+            </template>
+            <template v-else>
+              <button class="btn" @click="closePermission">关闭</button>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- Category Permissions Modal -->
+      <div class="perm-modal-backdrop" v-if="categoryModalVisible" @click.self="closeCategoryModal">
+        <div class="perm-modal category-modal" role="dialog" aria-modal="true">
+          <div class="perm-modal-header">
+            <i class="fas" :class="getCategoryIcon(selectedCategory)"></i>
+            <div class="perm-modal-title">
+              <span v-text="getRoleName(selectedRole?.name)"></span> - 
+              <span v-text="getCategoryName(selectedCategory)"></span>
+            </div>
+            <button class="perm-modal-close" @click="closeCategoryModal" aria-label="关闭">
+              <i class="fas fa-xmark"></i>
+            </button>
+          </div>
+          <div class="perm-modal-body">
+            <div class="category-perm-summary">
+              <div class="summary-item">
+                <i class="fas fa-key"></i>
+                <span v-text="categoryPermissions.length + ' 个权限'"></span>
+              </div>
+            </div>
+            <div class="category-perm-text-list">
+              <div v-for="(perm, index) in categoryPermissions" :key="perm.id" class="category-perm-text-item">
+                <span class="perm-index" v-text="(index + 1) + '.'"></span>
+                <div class="perm-text-content">
+                  <span class="perm-text-name" v-text="perm.display_name"></span>
+                  <span class="perm-text-sep">-</span>
+                  <span class="perm-text-desc" v-text="perm.description || perm.name"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="perm-modal-footer">
+            <button class="btn" @click="closeCategoryModal">关闭</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Role All Permissions Modal -->
+      <div class="perm-modal-backdrop" v-if="roleModalVisible" @click.self="closeRoleModal">
+        <div class="perm-modal role-perm-modal" role="dialog" aria-modal="true">
+          <div class="perm-modal-header">
+            <i class="fas fa-user-shield"></i>
+            <div class="perm-modal-title">
+              <span v-text="getRoleName(selectedRoleForModal?.name)"></span> - 所有权限
+            </div>
+            <button class="perm-modal-close" @click="closeRoleModal" aria-label="关闭">
+              <i class="fas fa-xmark"></i>
+            </button>
+          </div>
+          <div class="perm-modal-body">
+            <div class="category-perm-summary">
+              <div class="summary-item">
+                <i class="fas fa-key"></i>
+                <span v-text="(selectedRoleForModal?.permissions || []).length + ' 个权限'"></span>
+              </div>
+              <div class="summary-item">
+                <i class="fas fa-folder"></i>
+                <span v-text="getCategories(selectedRoleForModal?.permissions || []).length + ' 个分类'"></span>
+              </div>
+            </div>
+            <div v-for="cat in getCategories(selectedRoleForModal?.permissions || [])" :key="cat" class="role-perm-category">
+              <div class="role-perm-category-header">
+                <i class="fas" :class="getCategoryIcon(cat)"></i>
+                <span v-text="getCategoryName(cat)"></span>
+                <span class="category-count" v-text="'(' + getRolePermsByCategory(selectedRoleForModal, cat).length + ')'"></span>
+              </div>
+              <div class="category-perm-text-list compact">
+                <div v-for="(perm, index) in getRolePermsByCategory(selectedRoleForModal, cat)" :key="perm.id" class="category-perm-text-item">
+                  <span class="perm-index" v-text="(index + 1) + '.'"></span>
+                  <span class="perm-text-name" v-text="perm.display_name"></span>
+                  <span class="perm-text-desc" v-if="perm.description" v-text="perm.description"></span>
+                  <span class="perm-text-code" v-else v-text="perm.name"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="perm-modal-footer">
+            <button class="btn" @click="closeRoleModal">关闭</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create/Edit Role Modal -->
+      <div class="perm-modal-backdrop" v-if="roleFormVisible" @click.self="closeRoleForm">
+        <div class="perm-modal" role="dialog" aria-modal="true">
+          <div class="perm-modal-header">
+            <i class="fas fa-user-shield"></i>
+            <div class="perm-modal-title" v-text="roleFormMode === 'create' ? '创建角色' : '编辑角色'"></div>
+            <button class="perm-modal-close" @click="closeRoleForm" aria-label="关闭">
+              <i class="fas fa-xmark"></i>
+            </button>
+          </div>
+          <div class="perm-modal-body">
+            <div class="form-group">
+              <label class="form-label">角色名称（中文）</label>
+              <input v-model="roleForm.display_name" class="form-input" placeholder="例如：系统管理员" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">英文标识</label>
+              <input v-model="roleForm.name" class="form-input" placeholder="例如：admin" :disabled="roleFormMode === 'edit'" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">描述</label>
+              <textarea v-model="roleForm.description" class="form-textarea" rows="3" placeholder="角色描述"></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label">分配权限</label>
+              <div class="permissions-selector">
+                <div v-for="cat in Object.keys(permissionsByCategory)" :key="cat" class="perm-selector-category">
+                  <div class="perm-selector-header">
+                    <label class="checkbox-label">
+                      <input type="checkbox" @change="toggleCategoryPerms(cat, $event.target.checked)" :checked="isCategorySelected(cat)">
+                      <span v-text="getCategoryName(cat)"></span>
+                    </label>
+                  </div>
+                  <div class="perm-selector-items">
+                    <label v-for="perm in permissionsByCategory[cat]" :key="perm.id" class="checkbox-label perm-checkbox">
+                      <input type="checkbox" :value="perm.id" v-model="roleForm.permission_ids">
+                      <span v-text="perm.display_name"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="perm-modal-footer">
+            <div style="flex: 1;">
+              <button v-if="roleFormMode === 'edit' && roleForm.name !== 'admin'" class="btn btn-danger" @click="deleteRole(roleForm)">
+                <i class="fas fa-trash"></i> 删除角色
+              </button>
+            </div>
+            <button class="btn" @click="closeRoleForm">取消</button>
+            <button class="btn btn-primary" @click="saveRole">保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create/Edit Permission Modal -->
+      <div class="perm-modal-backdrop" v-if="permFormVisible" @click.self="closePermForm">
+        <div class="perm-modal" role="dialog" aria-modal="true">
+          <div class="perm-modal-header">
+            <i class="fas fa-key"></i>
+            <div class="perm-modal-title" v-text="permFormMode === 'create' ? '创建权限' : '编辑权限'"></div>
+            <button class="perm-modal-close" @click="closePermForm" aria-label="关闭">
+              <i class="fas fa-xmark"></i>
+            </button>
+          </div>
+          <div class="perm-modal-body">
+            <div class="form-group">
+              <label class="form-label">权限名称（中文）</label>
+              <input v-model="permForm.display_name" class="form-input" placeholder="例如：上传文件" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">英文标识</label>
+              <input v-model="permForm.name" class="form-input" placeholder="例如：upload_file" :disabled="permFormMode === 'edit'" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">分类</label>
+              <select v-model="permForm.category" class="form-select">
+                <option value="file">文件</option>
+                <option value="folder">文件夹</option>
+                <option value="user">用户管理</option>
+                <option value="system">系统</option>
+                <option value="checklist">检查清单</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">描述</label>
+              <textarea v-model="permForm.description" class="form-textarea" rows="3" placeholder="权限描述"></textarea>
+            </div>
+          </div>
+          <div class="perm-modal-footer">
+            <div style="flex: 1;">
+              <button v-if="permFormMode === 'edit'" class="btn btn-danger" @click="deletePermission(permForm)">
+                <i class="fas fa-trash"></i> 删除权限
+              </button>
+            </div>
+            <button class="btn" @click="closePermForm">取消</button>
+            <button class="btn btn-primary" @click="savePermission">保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 删除角色选择模态框 -->
+      <div v-if="deleteRoleModalVisible" class="perm-modal-overlay" @click="closeDeleteRoleModal">
+        <div class="perm-modal" @click.stop style="max-width: 600px;">
+          <div class="perm-modal-header">
+            <h3><i class="fas fa-trash"></i> 删除角色</h3>
+            <button class="close-btn" @click="closeDeleteRoleModal">&times;</button>
+          </div>
+          <div class="perm-modal-body" style="max-height: 500px; overflow-y: auto;">
+            <p style="margin-bottom: 20px; color: #64748b;">请选择要删除的角色:</p>
+            <div class="role-list-for-delete">
+              <div v-for="role in deletableRoles" :key="role.id" 
+                   class="role-delete-item"
+                   :class="{ selected: selectedRoleForDelete === role.id }"
+                   @click="selectedRoleForDelete = role.id">
+                <div class="role-delete-info">
+                  <div class="role-delete-name" v-text="getRoleName(role.name)"></div>
+                  <div class="role-delete-desc" v-text="role.description"></div>
+                  <div class="role-delete-stats">
+                    <span><i class="fas fa-key"></i> <span v-text="role.permission_count"></span> 个权限</span>
+                  </div>
+                </div>
+                <i class="fas fa-check-circle" v-if="selectedRoleForDelete === role.id"></i>
+              </div>
+            </div>
+          </div>
+          <div class="perm-modal-footer">
+            <button class="btn" @click="closeDeleteRoleModal">取消</button>
+            <button class="btn btn-danger" @click="confirmDeleteRole" :disabled="!selectedRoleForDelete">
+              <i class="fas fa-trash"></i> 确认删除
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 删除权限选择模态框 -->
+      <div v-if="deletePermModalVisible" class="perm-modal-overlay" @click="closeDeletePermModal">
+        <div class="perm-modal" @click.stop style="max-width: 600px;">
+          <div class="perm-modal-header">
+            <h3><i class="fas fa-trash"></i> 删除权限</h3>
+            <button class="close-btn" @click="closeDeletePermModal">&times;</button>
+          </div>
+          <div class="perm-modal-body" style="max-height: 500px; overflow-y: auto;">
+            <p style="margin-bottom: 20px; color: #64748b;">
+              请选择要删除的权限 (<span v-text="getCategoryName(deletePermCategory)"></span>):
+            </p>
+            <div class="perm-list-for-delete">
+              <div v-for="perm in getPermissionsForDelete" :key="perm.id" 
+                   class="perm-delete-item"
+                   :class="{ selected: selectedPermForDelete === perm.id }"
+                   @click="selectedPermForDelete = perm.id">
+                <i class="perm-icon fas" :class="getPermissionIcon(perm.name)"></i>
+                <div class="perm-delete-info">
+                  <div class="perm-delete-name" v-text="perm.display_name"></div>
+                  <div class="perm-delete-desc" v-text="perm.description || perm.name"></div>
+                </div>
+                <i class="fas fa-check-circle" v-if="selectedPermForDelete === perm.id"></i>
+              </div>
+            </div>
+          </div>
+          <div class="perm-modal-footer">
+            <button class="btn" @click="closeDeletePermModal">取消</button>
+            <button class="btn btn-danger" @click="confirmDeletePermission" :disabled="!selectedPermForDelete">
+              <i class="fas fa-trash"></i> 确认删除
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data() {
+        let injectedUser = null;
+        try { injectedUser = JSON.parse(localStorage.getItem('sysUser')||'null'); } catch(e) {}
+        return {
+          user: injectedUser,
+          activeTab: 'overview',
+          roles: [],
+          allPermissions: [],
+          permissionsByCategory: {},
+          loading: false,
+          error: null,
+          selectedPermission: null,
+          permissionModalVisible: false,
+          categoryModalVisible: false,
+          selectedRole: null,
+          selectedCategory: null,
+          roleModalVisible: false,
+          selectedRoleForModal: null,
+          roleFormVisible: false,
+          roleFormMode: 'create',
+          roleForm: { name: '', display_name: '', description: '', permission_ids: [] },
+          permFormVisible: false,
+          permFormMode: 'create',
+          permForm: { name: '', display_name: '', category: 'file', description: '' },
+          isEditingPermission: false,
+          editingPermissionData: { name: '', display_name: '', category: '', description: '' },
+          selectedRoleIds: [],
+          deleteRoleModalVisible: false,
+          selectedRoleForDelete: null,
+          deletePermModalVisible: false,
+          selectedPermForDelete: null,
+          deletePermCategory: null,
+          // 选择删除模式
+          roleSelectionMode: false,
+          selectedRoleIdsForDelete: [],
+          permDeleteSelectionCategory: null,
+          selectedPermIdsForDelete: []
+        };
+      },
+      computed: {
+        isAdmin() { return this.user && this.user.role === 'admin'; },
+        totalPermissions() { return this.allPermissions.length; },
+        categoryCount() { return Object.keys(this.permissionsByCategory).length; },
+        maxPermissions() { return Math.max(...this.roles.map(r => r.permission_count || 0), 0); },
+        rolesWithSelected() {
+          if(!this.selectedPermission) return [];
+          const pid = this.selectedPermission.id;
+            return this.roles.filter(r => r.permissions && r.permissions.some(p => p.id === pid));
+        },
+        categoryPermissions() {
+          if(!this.selectedRole || !this.selectedCategory) return [];
+          return (this.selectedRole.permissions || []).filter(p => p.category === this.selectedCategory);
+        },
+        deletableRoles() {
+          return this.roles.filter(r => r.name !== 'admin');
+        },
+        getPermissionsForDelete() {
+          if (!this.deletePermCategory) return [];
+          return this.permissionsByCategory[this.deletePermCategory] || [];
+        }
+      },
+      methods: {
+        async loadData() {
+          this.loading = true; this.error = null;
+          try {
+            const [rolesRes, permsRes] = await Promise.all([
+              fetch('/api/permissions/roles'),
+              fetch('/api/permissions/by-category')
+            ]);
+            const rolesData = await rolesRes.json();
+            const permsData = await permsRes.json();
+            if (rolesData.success) this.roles = rolesData.roles;
+            if (permsData.success) {
+              this.permissionsByCategory = permsData.permissions;
+              this.allPermissions = [];
+              for (const cat in permsData.permissions) {
+                this.allPermissions.push(...permsData.permissions[cat]);
+              }
+            }
+          } catch (err) {
+            this.error = '加载权限数据失败: ' + err.message;
+          } finally { this.loading = false; }
+        },
+        getRoleName(role) {
+          const names = { admin:'系统管理员', mine_admin:'矿区管理员', check_admin:'检查管理员', uploader:'普通上传员' }; return names[role] || role;
+        },
+        getCategoryName(cat) {
+          const names = { file:'文件', folder:'文件夹', user:'用户管理', system:'系统', checklist:'检查清单' }; return names[cat] || cat;
+        },
+        getCategoryIcon(cat) {
+          const icons = { file:'fa-file', folder:'fa-folder', user:'fa-users', system:'fa-cog', checklist:'fa-list-check' }; return icons[cat] || 'fa-key';
+        },
+        getPermissionIcon(permName) {
+          // 根据权限名称返回不同的图标
+          const iconMap = {
+            // 文件相关
+            'view_all_files': 'fa-eye',
+            'view_mine_files': 'fa-file-lines',
+            'view_check_files': 'fa-file-circle-check',
+            'view_own_files': 'fa-file-user',
+            'upload_file': 'fa-cloud-arrow-up',
+            'delete_file': 'fa-trash-can',
+            'download_file': 'fa-download',
+            'restore_file': 'fa-trash-arrow-up',
+            'update_file_audit': 'fa-pen-to-square',
+            // 文件夹相关
+            'view_all_folders': 'fa-folder-open',
+            'create_folder': 'fa-folder-plus',
+            'delete_folder': 'fa-folder-minus',
+            'view_shared_folders': 'fa-folder-tree',
+            // 用户管理相关
+            'view_all_users': 'fa-users',
+            'create_user': 'fa-user-plus',
+            'edit_user': 'fa-user-pen',
+            'delete_user': 'fa-user-xmark',
+            'manage_roles': 'fa-user-shield',
+            // 系统相关
+            'view_logs': 'fa-list',
+            'manage_permissions': 'fa-key',
+            'system_settings': 'fa-gears',
+            // 检查清单相关
+            'upload_checklist': 'fa-cloud-arrow-up',
+            'view_checklist': 'fa-clipboard-list',
+            'manage_checklist': 'fa-clipboard-check'
+          };
+          return iconMap[permName] || 'fa-key';
+        },
+        getCategories(perms) { const s=new Set(); perms.forEach(p=>s.add(p.category)); return Array.from(s); },
+        groupByCategory(perms) { const g={}; perms.forEach(p=>{ (g[p.category]||(g[p.category]=[])).push(p); }); return g; },
+        hasPermission(role, permId) { return role.permissions.some(p=>p.id===permId); },
+        roleLabel(role) { return this.getRoleName(role); },
+        openPermission(perm) { 
+          this.selectedPermission = perm; 
+          this.isEditingPermission = false;
+          this.permissionModalVisible = true; 
+        },
+        closePermission() { 
+          this.permissionModalVisible = false; 
+          this.selectedPermission = null; 
+          this.isEditingPermission = false;
+        },
+        startEditPermission() {
+          this.editingPermissionData = {
+            name: this.selectedPermission.name,
+            display_name: this.selectedPermission.display_name,
+            category: this.selectedPermission.category,
+            description: this.selectedPermission.description || ''
+          };
+          // 初始化已选择的角色ID列表
+          this.selectedRoleIds = this.roles
+            .filter(role => role.permissions.some(p => p.id === this.selectedPermission.id))
+            .map(role => role.id);
+          this.isEditingPermission = true;
+        },
+        isRoleSelected(role) {
+          return this.selectedRoleIds.includes(role.id);
+        },
+        toggleRolePermission(role) {
+          const index = this.selectedRoleIds.indexOf(role.id);
+          if (index > -1) {
+            this.selectedRoleIds.splice(index, 1);
+          } else {
+            this.selectedRoleIds.push(role.id);
+          }
+        },
+        cancelEditPermission() {
+          this.isEditingPermission = false;
+          this.editingPermissionData = { name: '', display_name: '', category: '', description: '' };
+        },
+        async savePermissionFromModal() {
+          if (!this.editingPermissionData.display_name) {
+            alert('请输入显示名称'); return;
+          }
+          const url = `/api/permissions/permissions/${this.selectedPermission.id}`;
+          const method = 'PATCH';
+          const body = {
+            display_name: this.editingPermissionData.display_name,
+            category: this.editingPermissionData.category,
+            description: this.editingPermissionData.description,
+            role_ids: this.selectedRoleIds
+          };
+          try {
+            const res = await fetch(url, {
+              method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+            });
+            const data = await res.json();
+            if (data.success) {
+              alert('权限已更新');
+              this.isEditingPermission = false;
+              this.closePermission();
+              await this.loadData();
+            } else {
+              alert('保存失败: ' + (data.message || '未知错误'));
+            }
+          } catch (err) {
+            alert('保存失败: ' + err.message);
+          }
+        },
+        showCategoryPermissions(role, category) {
+          this.selectedRole = role;
+          this.selectedCategory = category;
+          this.categoryModalVisible = true;
+        },
+        closeCategoryModal() {
+          this.categoryModalVisible = false;
+          this.selectedRole = null;
+          this.selectedCategory = null;
+        },
+        showRolePermissions(role) {
+          this.selectedRoleForModal = role;
+          this.roleModalVisible = true;
+        },
+        closeRoleModal() {
+          this.roleModalVisible = false;
+          this.selectedRoleForModal = null;
+        },
+        getRolePermsByCategory(role, category) {
+          if(!role || !role.permissions) return [];
+          return role.permissions.filter(p => p.category === category);
+        },
+        openCreateRole() {
+          this.roleFormMode = 'create';
+          this.roleForm = { name: '', display_name: '', description: '', permission_ids: [] };
+          this.roleFormVisible = true;
+        },
+        editRole(role) {
+          this.roleFormMode = 'edit';
+          this.roleForm = {
+            id: role.id,
+            name: role.name,
+            display_name: this.getRoleName(role.name),
+            description: role.description,
+            permission_ids: (role.permissions || []).map(p => p.id)
+          };
+          this.roleFormVisible = true;
+        },
+        closeRoleForm() {
+          this.roleFormVisible = false;
+          this.roleForm = { name: '', display_name: '', description: '', permission_ids: [] };
+        },
+        async saveRole() {
+          const url = this.roleFormMode === 'create' ? '/api/permissions/roles' : `/api/permissions/roles/${this.roleForm.id}`;
+          const method = this.roleFormMode === 'create' ? 'POST' : 'PATCH';
+          try {
+            const res = await fetch(url, {
+              method: method,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(this.roleForm)
+            });
+            const data = await res.json();
+            if (data.success) {
+              alert(this.roleFormMode === 'create' ? '角色创建成功' : '角色更新成功');
+              this.closeRoleForm();
+              this.loadData();
+            } else {
+              alert('操作失败: ' + (data.error || '未知错误'));
+            }
+          } catch (err) {
+            alert('操作失败: ' + err.message);
+          }
+        },
+        async deleteRole(role) {
+          if (!confirm(`确定删除角色"${this.getRoleName(role.name)}"吗？`)) return;
+          try {
+            const res = await fetch(`/api/permissions/roles/${role.id}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (data.success) {
+              alert('角色删除成功');
+              this.loadData();
+            } else {
+              alert('删除失败: ' + (data.error || '未知错误'));
+            }
+          } catch (err) {
+            alert('删除失败: ' + err.message);
+          }
+        },
+        openCreatePermission(category) {
+          this.permFormMode = 'create';
+          this.permForm = { name: '', display_name: '', category: category || 'file', description: '' };
+          this.permFormVisible = true;
+        },
+        editPermission(perm) {
+          this.selectedPermission = perm;
+          this.isEditingPermission = false;
+          this.permissionModalVisible = true;
+        },
+        closePermForm() {
+          this.permFormVisible = false;
+          this.permForm = { name: '', display_name: '', category: 'file', description: '' };
+        },
+        async savePermission() {
+          const url = this.permFormMode === 'create' ? '/api/permissions/permissions' : `/api/permissions/permissions/${this.permForm.id}`;
+          const method = this.permFormMode === 'create' ? 'POST' : 'PATCH';
+          try {
+            const res = await fetch(url, {
+              method: method,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(this.permForm)
+            });
+            const data = await res.json();
+            if (data.success) {
+              alert(this.permFormMode === 'create' ? '权限创建成功' : '权限更新成功');
+              this.closePermForm();
+              this.loadData();
+            } else {
+              alert('操作失败: ' + (data.error || '未知错误'));
+            }
+          } catch (err) {
+            alert('操作失败: ' + err.message);
+          }
+        },
+        async deletePermission(perm) {
+          if (!confirm(`确定删除权限"${perm.display_name}"吗？`)) return;
+          try {
+            const res = await fetch(`/api/permissions/permissions/${perm.id}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (data.success) {
+              alert('权限删除成功');
+              this.loadData();
+            } else {
+              alert('删除失败: ' + (data.error || '未知错误'));
+            }
+          } catch (err) {
+            alert('删除失败: ' + err.message);
+          }
+        },
+        toggleCategoryPerms(category, checked) {
+          const perms = this.permissionsByCategory[category] || [];
+          if (checked) {
+            perms.forEach(p => {
+              if (!this.roleForm.permission_ids.includes(p.id)) {
+                this.roleForm.permission_ids.push(p.id);
+              }
+            });
+          } else {
+            const permIds = perms.map(p => p.id);
+            this.roleForm.permission_ids = this.roleForm.permission_ids.filter(id => !permIds.includes(id));
+          }
+        },
+        isCategorySelected(category) {
+          const perms = this.permissionsByCategory[category] || [];
+          return perms.length > 0 && perms.every(p => this.roleForm.permission_ids.includes(p.id));
+        },
+        openDeleteRole() {
+          // 切换到角色选择删除模式
+          this.roleSelectionMode = true;
+          this.selectedRoleIdsForDelete = [];
+          this.activeTab = 'overview';
+        },
+        cancelDeleteRoleSelection() {
+          this.roleSelectionMode = false;
+          this.selectedRoleIdsForDelete = [];
+        },
+        async confirmDeleteRoleSelection() {
+          const ids = this.selectedRoleIdsForDelete.slice();
+          if (ids.length === 0) return;
+          if (!confirm(`确定删除选中的 ${ids.length} 个角色吗？`)) return;
+          let success = 0, fail = 0;
+          for (const id of ids) {
+            const role = this.roles.find(r => r.id === id);
+            if (!role || role.name==='admin') { fail++; continue; }
+            try {
+              const res = await fetch(`/api/permissions/roles/${id}`, { method: 'DELETE' });
+              const data = await res.json();
+              if (data.success) success++; else fail++;
+            } catch (e) { fail++; }
+          }
+          alert(`删除完成：成功 ${success}，失败 ${fail}`);
+          this.cancelDeleteRoleSelection();
+          await this.loadData();
+        },
+        closeDeleteRoleModal() {
+          this.deleteRoleModalVisible = false;
+          this.selectedRoleForDelete = null;
+        },
+        async confirmDeleteRole() {
+          if (!this.selectedRoleForDelete) return;
+          const role = this.roles.find(r => r.id === this.selectedRoleForDelete);
+          if (!role) return;
+          
+          if (!confirm(`确定删除角色"${this.getRoleName(role.name)}"吗？\n\n该角色有 ${role.permission_count} 个权限。`)) {
+            return;
+          }
+          
+          try {
+            const res = await fetch(`/api/permissions/roles/${role.id}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (data.success) {
+              alert('角色删除成功');
+              this.closeDeleteRoleModal();
+              this.loadData();
+            } else {
+              alert('删除失败: ' + (data.error || '未知错误'));
+            }
+          } catch (err) {
+            alert('删除失败: ' + err.message);
+          }
+        },
+        openDeletePermission(category) {
+          // 切换到权限选择删除模式（按分类）
+          this.permDeleteSelectionCategory = category;
+          this.selectedPermIdsForDelete = [];
+          this.activeTab = 'permissions';
+          // 保留旧模态相关字段但不再使用
+          this.deletePermCategory = null;
+          this.selectedPermForDelete = null;
+          this.deletePermModalVisible = false;
+        },
+        cancelDeletePermissionSelection() {
+          this.permDeleteSelectionCategory = null;
+          this.selectedPermIdsForDelete = [];
+        },
+        async confirmDeletePermissionSelection() {
+          const ids = this.selectedPermIdsForDelete.slice();
+          if (ids.length === 0) return;
+          if (!confirm(`确定删除选中的 ${ids.length} 个权限吗？`)) return;
+          let success = 0, fail = 0;
+          for (const id of ids) {
+            try {
+              const res = await fetch(`/api/permissions/permissions/${id}`, { method: 'DELETE' });
+              const data = await res.json();
+              if (data.success) success++; else fail++;
+            } catch (e) { fail++; }
+          }
+          alert(`删除完成：成功 ${success}，失败 ${fail}`);
+          this.cancelDeletePermissionSelection();
+          await this.loadData();
+        },
+        closeDeletePermModal() {
+          this.deletePermModalVisible = false;
+          this.selectedPermForDelete = null;
+          this.deletePermCategory = null;
+        },
+        async confirmDeletePermission() {
+          if (!this.selectedPermForDelete) return;
+          const perm = this.allPermissions.find(p => p.id === this.selectedPermForDelete);
+          if (!perm) return;
+          
+          if (!confirm(`确定删除权限"${perm.display_name}"吗？\n\n代码: ${perm.name}`)) {
+            return;
+          }
+          
+          try {
+            const res = await fetch(`/api/permissions/permissions/${perm.id}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (data.success) {
+              alert('权限删除成功');
+              this.closeDeletePermModal();
+              this.loadData();
+            } else {
+              alert('删除失败: ' + (data.error || '未知错误'));
+            }
+          } catch (err) {
+            alert('删除失败: ' + err.message);
+          }
+        },
+        handleKey(e){ 
+          if(e.key==='Escape') {
+            // 优先退出选择删除模式
+            if (this.roleSelectionMode) { this.cancelDeleteRoleSelection(); return; }
+            if (this.permDeleteSelectionCategory) { this.cancelDeletePermissionSelection(); return; }
+            if(this.permissionModalVisible) { this.closePermission(); }
+            else if(this.categoryModalVisible) { this.closeCategoryModal(); }
+            else if(this.roleModalVisible) { this.closeRoleModal(); }
+            else if(this.roleFormVisible) { this.closeRoleForm(); }
+            else if(this.permFormVisible) { this.closePermForm(); }
+            else if(this.deleteRoleModalVisible) { this.closeDeleteRoleModal(); }
+            else if(this.deletePermModalVisible) { this.closeDeletePermModal(); }
+          }
+        }
+      },
+      mounted() { this.loadData(); window.addEventListener('keydown', this.handleKey); },
+      beforeUnmount() { window.removeEventListener('keydown', this.handleKey); }
+    }).mount('#app');
+  </script>
+</body>
+</html>

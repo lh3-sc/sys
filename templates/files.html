@@ -1,0 +1,1348 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>文件 - 煤矿文档资料管理系统</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <!-- Vue 3：优先本地文件，其次多 CDN 后备 -->
+  <script src="/static/vue.global.prod.js"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.staticfile.org/vue/3.3.4/vue.global.prod.min.js"></script>
+  <link rel="stylesheet" href="/static/base.css" />
+  <link rel="stylesheet" href="/static/files.css" />
+</head>
+<body>
+  <div class="layout" id="app">
+    {% include '_layout_header_nav.html' %}
+    <main class="content files-page">
+      <div class="container">
+      {% raw %}
+      <aside class="files-sidebar">
+        <div class="title" style="display:flex; align-items:center; justify-content:space-between; gap:8px">
+          <span>全部文件夹</span>
+          <button v-if="user && (user.role==='admin' || user.role==='mine_admin' || user.role==='check_admin')" 
+                  class="mines-manage-btn" 
+                  @click="openMinesManage">
+            <i class="fa fa-sitemap"></i>
+            <span>管理矿区</span>
+          </button>
+        </div>
+        <div class="folder-tree">
+          <div v-for="root in folders" :key="root.path" class="folder-item">
+            <div class="folder-title" @click="toggle(root)">
+              <span class="toggle-icon">{{root._open? '▸' : '▹'}}</span>
+              <i class="fa fa-folder"></i>
+              <span>{{root.name}}</span>
+            </div>
+            <div class="subfolders-container" v-show="!root._open">
+              <template v-for="sub in root.subfolders" :key="sub.path">
+                <div class="folder-item">
+                  <div class="folder-title" @click="toggle(sub)">
+                    <span class="toggle-icon">{{sub._open? '▸' : '▹'}}</span>
+                    <i class="fa fa-folder"></i>
+                    <span>{{sub.name}}</span>
+                  </div>
+                  <div class="subfolders-container" v-show="!sub._open">
+                    <div v-for="s2 in sub.subfolders" :key="s2.path" class="folder-item">
+                      <div class="folder-title" @click="toggle(s2)">
+                        <span class="toggle-icon">{{s2._open? '▸' : '▹'}}</span>
+                        <i class="fa fa-folder"></i>
+                        <span>{{s2.name}}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <style>
+      .mines-modal-backdrop {
+        position: fixed; inset: 0; background: rgba(0,0,0,0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 60px; z-index: 3000;
+      }
+      .mines-modal-panel {
+        width: 880px; max-width: 96vw; background: #fff; border-radius: 16px; box-shadow: 0 8px 32px rgba(0,0,0,0.22); padding: 0; font-size: 15px; line-height: 1.6; overflow: hidden;
+        animation: modalFadeIn 0.25s;
+      }
+      @keyframes modalFadeIn { from { opacity: 0; transform: translateY(40px);} to { opacity: 1; transform: none;} }
+      .mines-modal-header {
+        display: flex; align-items: center; justify-content: space-between; background: linear-gradient(90deg,#f3f4f6 60%,#e0e7ff 100%); padding: 18px 24px 12px 24px; border-bottom: 1px solid #e5e7eb;
+      }
+      .mines-modal-header h3 { margin: 0; font-size: 18px; font-weight: 700; color: #374151; }
+      .mines-modal-close { background: none; border: none; color: #64748b; font-size: 20px; cursor: pointer; transition: color 0.2s; }
+      .mines-modal-close:hover { color: #ef4444; }
+      .mines-modal-loading { padding: 32px; text-align: center; font-size: 16px; color: #64748b; }
+      .mines-modal-error { color: #dc2626; margin-bottom: 8px; padding-left: 24px; }
+      .mines-modal-content { display: flex; gap: 24px; flex-wrap: wrap; padding: 24px; }
+      .mines-modal-tree { flex: 1.2; min-width: 320px; }
+      .mines-modal-form { flex: 1; min-width: 320px; }
+      .mines-modal-section-title { font-weight: 700; font-size: 15px; margin-bottom: 8px; color: #2563eb; letter-spacing: 1px; }
+      .mines-tree { max-height: 400px; overflow: auto; border: 1px solid #e5e7eb; border-radius: 10px; background: #f9fafb; padding: 12px; }
+      .mine-block { margin-bottom: 12px; }
+      .mine-row, .cat-row, .check-row {
+        display: flex; align-items: center; gap: 8px; padding: 4px 0;
+      }
+      .mine-row { font-weight: 600; color: #374151; }
+      .cat-row { margin-left: 24px; color: #0d9488; }
+      .check-row { margin-left: 48px; color: #ea580c; }
+      .mine-icon { color: #4f46e5; font-size: 18px; }
+      .cat-icon { color: #0d9488; font-size: 16px; }
+      .check-icon { color: #ea580c; font-size: 15px; }
+      .mine-name, .cat-name, .check-name { flex: 1; word-break: break-all; }
+      .mines-action-btn {
+        background: #f3f4f6; color: #2563eb; border: none; border-radius: 6px; padding: 2px 10px; font-size: 13px; cursor: pointer; margin-left: 2px; transition: background 0.2s, color 0.2s;
+      }
+      .mines-action-btn:hover { background: #e0e7ff; color: #1d4ed8; }
+      .mines-delete-btn { color: #dc2626 !important; }
+      .mines-delete-btn:hover { background: #fee2e2 !important; color: #b91c1c !important; }
+      .cat-block { margin-bottom: 6px; }
+      .check-block { margin-bottom: 2px; }
+      .mines-modal-form { background: #f3f4f6; border-radius: 10px; padding: 16px 18px; }
+      .mines-form-panel { border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; padding: 14px 12px; margin-bottom: 10px; }
+      .mines-form-fields > div { margin-bottom: 10px; }
+      .mines-form-fields label { font-weight: 600; color: #374151; margin-right: 8px; }
+      .mines-form-fields input, .mines-form-fields select {
+        border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; font-size: 14px; background: #f9fafb; margin-top: 2px; width: 220px;
+      }
+      .mines-form-fields input:focus, .mines-form-fields select:focus { outline: 2px solid #2563eb; background: #fff; }
+      .mines-form-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+      .mines-modal-tip { margin-top: 10px; font-size: 13px; color: #64748b; background: #e0e7ff; border-radius: 6px; padding: 8px 10px; }
+      @media (max-width: 900px) {
+        .mines-modal-panel { width: 99vw; }
+        .mines-modal-content { flex-direction: column; gap: 12px; padding: 12px; }
+        .mines-modal-tree, .mines-modal-form { min-width: 0; }
+      }
+      </style>
+      <section class="files-main">
+        <div class="files-toolbar" style="position:relative; display:flex; gap:8px; align-items:center; flex-wrap:nowrap">
+          <input v-model="search.q" type="text" placeholder="检索关键词（支持 u:用户名）" @keyup.enter="doSearch" style="flex:1; max-width:500px; min-width:200px" />
+          <button class="btn btn-primary" @click="doSearch">检索</button>
+          
+          <!-- 当前目录日期筛选（手动输入）：固定两个斜杠分隔年/月/日 -->
+          <div class="date-filter" style="display:inline-flex; align-items:center; gap:6px; margin-left:auto">
+            <input type="text" class="filter-input" v-model="filters.year" placeholder="YYYY" inputmode="numeric" maxlength="4" style="height:36px; width:68px" />
+            <span style="color:#6b7280">/</span>
+            <input type="text" class="filter-input" v-model="filters.month" placeholder="MM" inputmode="numeric" maxlength="2" style="height:36px; width:52px" />
+            <span style="color:#6b7280">/</span>
+            <input type="text" class="filter-input" v-model="filters.day" placeholder="DD" inputmode="numeric" maxlength="2" style="height:36px; width:52px" />
+            <button class="btn" @click="filterByDate">筛选</button>
+            <button class="btn" @click="clearDirDateFilter">清空</button>
+          </div>
+          <input ref="fileInput" type="file" multiple accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx" style="display:none" @change="onFileChosen" />
+          </div>
+        <div class="pathbar" style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap">
+          <!-- 左侧路径面包屑 -->
+          <i class="fa fa-folder-open"></i>
+          <span class="label">当前路径：</span>
+          <div class="breadcrumbs" :title="relativePath(currentPath)" style="flex:1; min-width:0">
+            <template v-if="crumbs.length">
+              <template v-for="(seg,i) in crumbs" :key="i">
+                <span class="crumb" @click="navigateCrumb(i)">{{ seg }}</span>
+                <span v-if="i<crumbs.length-1" class="sep">/</span>
+              </template>
+            </template>
+            <template v-else>
+              <span>-</span>
+            </template>
+          </div>
+          
+          <!-- 右侧操作区 -->
+          <div class="actions" style="margin-left:auto; flex-shrink:0; display:flex; align-items:center; gap:6px">
+            <template v-if="multiSelect">
+              <span class="muted">已选 {{ selected.length }} 项</span>
+              <button class="btn" @click="toggleSelectAll">全选</button>
+              <button class="btn" :disabled="selected.length===0" @click="downloadSelected">下载已选</button>
+              <button class="btn btn-ghost text-danger" :disabled="selected.length===0" @click="deleteSelected">批量删除</button>
+              <button class="btn btn-secondary" @click="toggleMultiSelect">退出多选</button>
+            </template>
+            <template v-else>
+              <button class="btn" @click="promptCreateFolder"><i class="fa fa-folder-plus"></i> 添加文件夹</button>
+              <button class="btn" @click="chooseUpload"><i class="fa fa-upload"></i> 上传文件</button>
+              <button class="btn" @click="toggleMultiSelect">多选</button>
+              <button class="btn" @click="refreshCurrent" :disabled="isLoading">
+                <i class="fa fa-rotate-right" :class="isLoading? 'spin':''"></i>
+              </button>
+            </template>
+          </div>
+        </div>
+        <div class="files-grid" :class="[{ pulse: refreshPulse }, viewMode]" style="position:relative" @dragenter.prevent="onDragEnter" @dragover.prevent="onDragOver" @dragleave="onDragLeave" @drop.prevent="onDropFiles">
+          <div v-if="isLoading" class="loading-mask">
+            <div class="loading-box"><i class="fa fa-rotate-right spin"></i><span style="margin-left:8px">正在刷新…</span></div>
+          </div>
+          <div class="head" v-if="viewMode==='folders'">
+            <div class="name-col">名称</div>
+            <div class="count-col">文件夹数/文件数</div>
+            <div class="date-col">创建日期</div>
+            <div class="ops">操作</div>
+          </div>
+          <div class="head" v-else-if="viewMode==='files'">
+            <div class="name-col">文件名</div>
+            <div class="date-col">上传日期</div>
+            <div class="date-col">审核日期</div>
+            <div v-if="user && user.role!=='uploader'" class="uploader-col">上传人</div>
+            <div class="ops">操作</div>
+          </div>
+          <div class="head" v-else-if="viewMode==='search'">
+            <div class="name-col" style="flex:1.2; min-width:180px;">名称</div>
+            <div class="type-col">类型</div>
+            <div class="date-col">上传日期</div>
+            <div v-if="user && user.role!=='uploader'" class="uploader-col">上传人</div>
+            <div class="ops">操作</div>
+          </div>
+          <!-- 拖拽上传提示覆盖层：拖拽到当前列表即可上传到当前目录 -->
+          <div v-if="dropActive" class="drop-overlay" 
+               style="position:absolute; inset:0; background:rgba(59,130,246,0.08); border:2px dashed #3b82f6; display:flex; align-items:center; justify-content:center; z-index:10;">
+            <div style="color:#1f2937; font-size:16px; background:#ffffffcc; padding:12px 16px; border-radius:8px; box-shadow:0 2px 6px rgba(0,0,0,0.1);">
+              <i class="fa fa-upload" style="margin-right:8px"></i>
+              释放文件以上传到当前目录
+            </div>
+          </div>
+          <div v-if="viewMode==='folders'">
+            <div class="row grid" v-for="d in folderItems" :key="d.path" :class="(d.type==='folder'? ['folder-row', ((d._empty||d._empty_desc)?'empty':'') ] : 'file-row')" 
+                 :style="(d._drag? 'background: rgba(59,130,246,0.08);' : '') + 'cursor:pointer'"
+                 @click="onRowClick(d)"
+                 @dragover.prevent="onDragOverFolder(d)"
+                 @dragleave="onDragLeaveFolder(d)"
+                 @drop.prevent="onDropFilesToFolder($event,d)">
+              <div class="name-col name">
+                <input v-if="multiSelect" type="checkbox" :checked="isSelected(d.path)" @click.stop="toggleSelect(d)" />
+                <i :class="d.type==='folder' ? 'fa fa-folder' : 'fa fa-file'" class="type-icon"></i>
+                <div class="name-scroll" :title="d.name"><span>{{d.name}}</span></div>
+              </div>
+              <div class="count-col">
+                <template v-if="d.type==='folder'">{{d.count==null?'-':d.count}}</template>
+                <template v-else>-</template>
+              </div>
+              <div class="date-col">
+                <template v-if="d.type==='folder'">{{formatDateValue(d.created_at)}}</template>
+                <template v-else>{{formatDateValue(d.uploaded_at)}}</template>
+              </div>
+              <div class="ops">
+                <button class="action-icon-btn" v-if="canOperate(d)" @click.stop="renamePrompt(d)" title="重命名">
+                  <i class="fas fa-edit"></i>
+                </button>
+                <button class="action-icon-btn delete" v-if="canOperate(d)" @click.stop="deleteItem(d)" title="删除">
+                  <i class="fas fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div v-else-if="viewMode==='files'">
+            <div class="row grid file-row" v-for="f in files" :key="f.path" style="cursor:pointer" @click="onRowClick(f)">
+              <div class="name-col name">
+                <input v-if="multiSelect" type="checkbox" :checked="isSelected(f.path)" @click.stop="toggleSelect(f)" />
+                <i class="fa fa-file type-icon"></i>
+                <div class="name-scroll" :title="f.name"><span>{{f.name}}</span></div>
+              </div>
+              <div class="date-col">{{formatDateValue(f.uploaded_at)}}</div>
+              <div class="date-col">
+                <template v-if="canOperate(f)">
+                  <input type="date" class="audit-input" v-model="f._audit_date" @change="saveAuditDate(f)" @click.stop @mousedown.stop @focus.stop @keydown.stop />
+                </template>
+                <template v-else>{{formatDateValue(f.audit_date)}}</template>
+              </div>
+              <div v-if="user && user.role!=='uploader'" class="uploader-col">{{ f.uploader || '-' }}</div>
+              <div class="ops">
+                <button class="action-icon-btn" v-if="canOperate(f)" @click.stop="renamePrompt(f)" title="重命名">
+                  <i class="fas fa-edit"></i>
+                </button>
+                <button class="action-icon-btn delete" v-if="canOperate(f)" @click.stop="deleteItem(f)" title="删除">
+                  <i class="fas fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div v-else-if="viewMode==='search'">
+            <div class="row" v-for="r in searchResults" :key="r.path" style="cursor:pointer" @click="onSearchRowClick(r)">
+              <div class="name-col name">
+                <input v-if="multiSelect" type="checkbox" :checked="isSelected(r.path)" @click.stop="toggleSelect(r)" />
+                <i :class="r.type==='folder' ? 'fa fa-folder' : 'fa fa-file'" class="type-icon"></i>
+                <span class="scrollable-text" :title="r.name">{{r.name}}</span>
+              </div>
+              <div class="type-col">{{ r.type==='folder' ? '文件夹' : '文件' }}</div>
+              <div class="date-col">{{ formatDateValue(r.type==='folder' ? (r.uploaded_at || r.created_at || r.mtime) : (r.uploaded_at || r.mtime)) }}</div>
+              <div v-if="user && user.role!=='uploader'" class="uploader-col">{{ r.uploader || '-' }}</div>
+              <div class="ops">
+                <button class="action-icon-btn" v-if="canOperate(r)" @click.stop="renamePrompt(r)" title="重命名">
+                  <i class="fas fa-edit"></i>
+                </button>
+                <button class="action-icon-btn delete" v-if="canOperate(r)" @click.stop="deleteItem(r)" title="删除">
+                  <i class="fas fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <!-- 已移除“批量操作”弹窗，改为工具栏直接删除已选 -->
+        <!-- 预览弹窗 -->
+        <div v-if="showPreview" class="modal-mask">
+          <div class="modal-wrapper preview-modal-large">
+            <div class="modal-header">
+              <div class="modal-title"><i class="fa fa-eye"></i> 文件预览</div>
+              <button class="modal-close" @click="closePreview">×</button>
+            </div>
+            <div class="modal-body">
+              <div style="margin-bottom:12px; color:#334155; font-weight:600; font-size:16px;">{{ previewFile && previewFile.name }}</div>
+              
+              <!-- 主要内容区域：左侧预览+文件信息，右侧审批信息 -->
+              <div style="display:flex; gap:20px; min-height:600px;">
+                <!-- 左侧：图片预览 + 文件信息 -->
+                <div style="flex: 1; display:flex; flex-direction:column; min-height:600px;">
+                  <!-- 图片预览区域 -->
+                  <div class="file-preview" v-if="previewType==='image'" style="flex:1; display:flex; align-items:center; justify-content:center; margin-bottom:16px; min-height:0;">
+                    <img :src="previewUrl" alt="preview" style="width:100%; height:100%; object-fit:contain; border:1px solid var(--border); border-radius:8px" />
+                  </div>
+                  <div class="file-preview" v-else-if="previewType==='pdf'" style="flex:1; margin-bottom:16px; min-height:0;">
+                    <iframe :src="previewUrl" style="width:100%; height:100%; border:1px solid var(--border); border-radius:8px"></iframe>
+                  </div>
+                  <div class="file-preview" v-else style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:40px 12px; background:#f8fafc; border:1px dashed var(--border); border-radius:8px; color:#64748b; text-align:center; margin-bottom:16px; min-height:0;">
+                    <i class="fas fa-file" style="font-size:48px; margin-bottom:12px; opacity:0.5;"></i>
+                    <div>暂不支持该类型的预览，请使用下载查看。</div>
+                  </div>
+                  
+                  <!-- 文件信息 -->
+                  <div class="file-meta" style="display:grid; grid-template-columns: 100px 1fr; gap:8px 12px; font-size:0.95rem; color:#475569; background:#f8fafc; padding:16px; border-radius:8px; border:1px solid #e2e8f0; flex-shrink:0;">
+                    <div style="font-weight:600; color:#334155;">类型</div>
+                    <div>{{ previewType==='image'?'图片':(previewType==='pdf'?'PDF':'其他') }}</div>
+                    <div style="font-weight:600; color:#334155;">大小</div>
+                    <div>{{ formatSize(previewFile && previewFile.size) }}</div>
+                    <div style="font-weight:600; color:#334155;">上传日期</div>
+                    <div>{{ formatDateValue(previewFile && (previewFile.uploaded_at||previewFile.mtime)) }}</div>
+                    <div style="font-weight:600; color:#334155;">审核日期</div>
+                    <div>{{ formatDateValue(previewFile && previewFile.audit_date) }}</div>
+                    <div v-if="user && user.role!=='uploader'" style="font-weight:600; color:#334155;">上传人</div>
+                    <div v-if="user && user.role!=='uploader'">{{ (previewFile && previewFile.uploader) || '-' }}</div>
+                  </div>
+                </div>
+                
+                <!-- 右侧：审批信息 -->
+                <div style="flex: 1; display:flex; flex-direction:column; min-height:600px;">
+                  <div v-if="approvalInfo && approvalInfo.has_approval" class="approval-info-section" style="flex:1; display:flex; flex-direction:column;">
+                    <div class="approval-header">
+                      <i class="fas fa-certificate approval-icon"></i>
+                      <span class="approval-title">审批信息</span>
+                    </div>
+                    <div class="approvers-list" style="flex:1; overflow-y:auto;">
+                      <div v-for="(approver, idx) in approvalInfo.approvers" :key="idx" class="approver-card">
+                        <div class="approver-header">
+                          <div class="approver-role-badge">{{ approver.role }}</div>
+                          <div class="approver-name">{{ approver.name }}</div>
+                        </div>
+                        <div class="approver-time">
+                          <i class="fas fa-clock"></i>
+                          <span>{{ formatApprovalDate(approver.approved_at) }}</span>
+                        </div>
+                        <div v-if="approver.comment" class="approver-comment">
+                          <div class="comment-label">
+                            <i class="fas fa-comment-dots"></i>
+                            <span>审批意见</span>
+                          </div>
+                          <div class="comment-text">{{ approver.comment }}</div>
+                        </div>
+                        <div v-if="approver.signature_url" class="approver-signature">
+                          <div class="signature-label">
+                            <i class="fas fa-signature"></i>
+                            <span>电子签名</span>
+                          </div>
+                          <div class="signature-img-container">
+                            <img :src="approver.signature_url" alt="电子签名" class="signature-image" />
+                          </div>
+                        </div>
+                        <div v-else class="no-signature">
+                          <i class="fas fa-info-circle"></i>
+                          <span>暂未设置电子签名</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <!-- 如果没有审批信息，右侧显示提示 -->
+                  <div v-else class="no-approval-info" style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;">
+                    <i class="fas fa-inbox"></i>
+                    <p>暂无审批信息</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-primary" @click="download(previewFile)">
+                <i class="fas fa-download"></i> 下载
+              </button>
+              <button class="btn btn-success" v-if="approvalInfo && approvalInfo.has_approval" @click="exportApprovalPDF">
+                <i class="fas fa-file-pdf"></i> 导出审批记录
+              </button>
+              <button class="btn btn-default" v-if="canOperate(previewFile)" @click="renamePrompt(previewFile)">
+                <i class="fas fa-edit"></i> 重命名
+              </button>
+              <button class="btn btn-danger" v-if="canOperate(previewFile)" @click="deleteItem(previewFile)">
+                <i class="fas fa-trash-alt"></i> 删除到回收站
+              </button>
+            </div>
+          </div>
+        </div>
+        <!-- 重名文件提示弹窗（美化布局与配色） -->
+        <div v-if="showConflict" class="modal-mask">
+          <div class="modal-wrapper warning">
+            <div class="modal-header">
+              <div class="modal-title"><i class="fa fa-exclamation-triangle" style="margin-right:8px"></i> 重名文件提醒</div>
+              <button class="modal-close" @click="showConflict=false">×</button>
+            </div>
+            <div class="modal-body">
+              <div class="conflict-summary">
+                <span class="badge">{{ conflictNames.length }} 个冲突</span>
+                <span>以下文件已存在于当前目录：</span>
+              </div>
+              <div class="conflict-list">
+                <ul>
+                  <li v-for="n in conflictNames" :key="n">
+                    <i class="fa fa-file" style="margin-right:6px;color:#64748b"></i>{{n}}
+                  </li>
+                </ul>
+              </div>
+              <div class="subtitle" style="margin-top:14px">请选择处理方式：</div>
+              <div class="action-buttons">
+                <button class="btn" @click="confirmConflict('continue')">继续上传</button>
+                <button class="btn btn-primary" @click="confirmConflict('replace')">替换原文件</button>
+                <button class="btn btn-secondary" @click="showConflict=false">取消上传</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      
+      <!-- 已移除旧的内嵌矿区管理块，改为使用独立 overlay 弹窗 -->
+      {% endraw %}
+      </div>
+    </main>
+    
+    {% raw %}
+    <!-- 独立悬浮的矿区管理弹窗（与 main 同级，在 #app 根下，真正浮层覆盖） -->
+    <div v-if="isReady && minesManageVisible" v-cloak class="mines-overlay" @keydown.esc="closeMinesManage" tabindex="-1" @click.self="closeMinesManage">
+      <div class="mines-dialog" role="dialog" aria-modal="true" aria-label="矿区目录管理">
+        <div class="dialog-header">
+          <h3>矿区目录管理</h3>
+          <button class="icon-btn" @click="closeMinesManage" aria-label="关闭"><i class="fa fa-times"></i></button>
+        </div>
+        <div class="dialog-body" v-if="minesLoading">
+          <div class="loading">加载中...</div>
+        </div>
+        <div class="dialog-body" v-else>
+          <div v-if="minesError" class="error-box">{{minesError}}</div>
+          <div class="dialog-content">
+            <div class="tree-pane">
+              <div class="section-title">三级结构</div>
+              <div class="tree-scroll">
+                <template v-for="mine in minesTree" :key="mine.name">
+                  <div class="mine-node">
+                    <div class="node-line mine-line">
+                      <i class="fa fa-industry"></i>
+                      <span class="node-name">{{mine.name}}</span>
+                      <div class="node-actions">
+                        <button v-if="canRenameLevel(1)" class="tiny-btn" @click="startRename(mine,'mine', mine.name)">改名</button>
+                        <button v-if="canDeleteLevel(1)" class="tiny-btn danger" @click="deleteMineItem('mine', mine.name)">删除</button>
+                      </div>
+                    </div>
+                    <div class="cat-group" v-for="cat in mine.categories" :key="cat.name">
+                      <div class="node-line cat-line">
+                        <i class="fa fa-folder-tree"></i>
+                        <span class="node-name">{{cat.name}}</span>
+                        <div class="node-actions">
+                          <button v-if="canRenameLevel(2)" class="tiny-btn" @click="startRename(cat,'category', mine.name, cat.name)">改名</button>
+                          <button v-if="canDeleteLevel(2)" class="tiny-btn danger" @click="deleteMineItem('category', mine.name, cat.name)">删除</button>
+                        </div>
+                      </div>
+                      <div class="title-group" v-for="tt in cat.titles" :key="tt.name">
+                        <div class="node-line title-line">
+                          <i class="fa fa-list-check"></i>
+                          <span class="node-name">{{tt.name}}</span>
+                          <div class="node-actions">
+                            <button v-if="canRenameLevel(3)" class="tiny-btn" @click="startRename(tt,'title', mine.name, cat.name, tt.name)">改名</button>
+                            <button v-if="canDeleteLevel(3)" class="tiny-btn danger" @click="deleteMineItem('title', mine.name, cat.name, tt.name)">删除</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+            <div class="form-pane">
+              <div class="section-title">新增 / 重命名</div>
+              <div class="form-box">
+                <div class="form-row">
+                  <label>操作层级</label>
+                  <select v-model="mineForm.level">
+                    <option :value="1">矿区(一级)</option>
+                    <option :value="2">类别(二级)</option>
+                    <option :value="3">检查标题(三级)</option>
+                  </select>
+                </div>
+                <div class="form-row" v-if="mineForm.level>1">
+                  <label>父级路径</label>
+                  <select v-model="mineForm.parent">
+                    <option v-for="opt in parentOptions" :key="opt.value" :value="opt.value">{{opt.label}}</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label>名称</label>
+                  <input v-model="mineForm.name" type="text" placeholder="输入名称" />
+                </div>
+                <div class="form-row" v-if="renameBuffer.item">
+                  <label>重命名</label>
+                  <input v-model="renameBuffer.name" type="text" />
+                </div>
+                <div class="action-row">
+                  <button class="btn btn-primary" :disabled="operating || user?.role==='check_admin'" @click="submitMineForm">提交新增</button>
+                  <button v-if="renameBuffer.item" class="btn btn-secondary" :disabled="operating" @click="confirmRename">确认重命名</button>
+                  <button v-if="renameBuffer.item" class="btn" :disabled="operating" @click="cancelRename">取消重命名</button>
+                </div>
+                <div class="tip-box">
+                  删除第三级目录会软删对应检查并清除用户指派；检查管理员只能管理其拥有的第三级检查，不能新增。
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endraw %}
+  </div>
+  
+  <script>
+    // 若 Vue 未加载，避免脚本报错并给出保护
+    if(!(window.Vue && window.Vue.createApp)){
+      console.error('Vue 加载失败：请检查本地 /static/vue.global.prod.js 或网络CDN');
+      // 可选：不替换内容，仅记录错误，保持页面可见
+    }
+    const { createApp } = Vue || window.Vue || {};
+    createApp({
+  data(){ return { user: (localStorage.getItem('sysUser')? JSON.parse(localStorage.getItem('sysUser')): null), filters:{ year:'', month:'', day:'' }, viewMode:'folders', files:[], allFiles:[], folderItems:[], allFolders:[], search:{ q:'', uploader:'' }, searchResults:[], folders:[], currentPath:'', basePrefix:'', globalBasePrefix:'', pathSep:'\\', crumbs:[], showPreview:false, previewFile:null, previewUrl:'', previewType:'', approvalInfo:null, multiSelect:false, selected:[], dropActive:false, dragDepth:0, showConflict:false, conflictNames:[], conflictParent:'', pendingFiles:[], isLoading:false, refreshPulse:false, minesManageVisible:false, minesTree:[], minesLoading:false, minesError:'', mineForm:{ level:1, parent:null, name:'' }, renameBuffer:{ item:null, level:'', mine:'', category:'', title:'', name:'' }, operating:false, isReady:false } },
+      mounted(){ 
+        this.loadFolders();
+        this.isReady=true; // 解除 v-if gating 避免初始闪现弹窗
+        
+      },
+      beforeUnmount(){
+        try{ window.removeEventListener('click', this.handleGlobalClick, true); }catch(e){}
+        try{ window.removeEventListener('scroll', this.closeAddMenu, true); }catch(e){}
+      },
+      methods: {
+        roleLabel(r){ return r==='admin'?'系统管理员':(r==='mine_admin'?'矿区管理员':(r==='check_admin'?'检查管理员':'普通上传员')) },
+        canManageMines(){ return !!(this.user && ['admin','mine_admin','check_admin'].includes(this.user.role)); },
+        openMinesManage(){
+          if(!this.canManageMines()) return;
+            this.minesManageVisible=true;
+            this.mineForm={ level:1, parent:null, name:'' };
+            this.renameBuffer={ item:null, level:'', mine:'', category:'', title:'', name:'' };
+            this.loadMinesTree();
+            try{ document.body.classList.add('no-scroll'); }catch(e){}
+            this.$nextTick(()=>{
+              try{ const dlg=document.querySelector('.mines-dialog'); if(dlg) dlg.focus(); }catch(e){}
+              window.addEventListener('keydown', this._escListener);
+            });
+        },
+        closeMinesManage(){
+          this.minesManageVisible=false;
+          try{ document.body.classList.remove('no-scroll'); }catch(e){}
+          try{ window.removeEventListener('keydown', this._escListener); }catch(e){}
+        },
+        _escListener(ev){ if(ev.key==='Escape'){ this.closeMinesManage(); } },
+        loadMinesTree(){ this.minesLoading=true; this.minesError=''; fetch('/api/mines/tree').then(r=>r.json()).then(j=>{ if(j&&j.success){ this.minesTree = j.data||[]; } else { this.minesError=(j&&j.error)||'加载失败'; } }).catch(()=>{ this.minesError='网络错误'; }).finally(()=>{ this.minesLoading=false; }); },
+        startRename(item, level, mine, category, title){ this.renameBuffer={ item, level, mine, category, title, name: (item&&item.name)||'' }; this.mineForm.name=''; },
+        cancelRename(){ this.renameBuffer={ item:null, level:'', mine:'', category:'', title:'', name:'' }; },
+        async confirmRename(){ 
+          const rb=this.renameBuffer; 
+          if(!rb.item) return; 
+          const newName=(rb.name||'').trim(); 
+          if(!newName){ alert('新名称不能为空'); return; } 
+          const payload={ level: rb.level, mine: rb.mine, category: rb.category, title: rb.title, new_name: newName }; 
+          try {
+            const r = await fetch('/api/mines/rename',{ method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+            const j = await r.json();
+            if(j&&j.success){ 
+              alert('重命名成功'); 
+              this.cancelRename(); 
+              this.loadMinesTree();
+              // 刷新session以更新用户权限（检查名已更改）
+              try {
+                const sr = await fetch('/api/auth/refresh', { method:'POST' });
+                const sj = await sr.json();
+                if(sj && sj.success && sj.user){
+                  this.user = sj.user;
+                  localStorage.setItem('sysUser', JSON.stringify(sj.user));
+                  console.log('[重命名后session已刷新] 权限已更新');
+                  // 重新加载文件夹树以显示更新后的目录
+                  await this.loadFolders();
+                }
+              } catch(e){ console.error('刷新session失败:', e); }
+            } else { 
+              alert('重命名失败: '+(j&&j.error||'')); 
+            } 
+          } catch(e) {
+            alert('网络错误');
+          }
+        },
+        async deleteMineItem(level, mine, category, title){ 
+          const levelName = level==='mine'?'矿区':(level==='category'?'类别':'检查');
+          const itemName = level==='mine'? mine : (level==='category'? category : title);
+          const msg = `确认删除【${levelName}】${itemName}？\n\n删除后将：\n- 文件夹移至回收站\n- 设置 status=0（软删除）\n- 保留所有权限记录\n\n提示：一级删除→二级还原→三级清空回收站`;
+          if(!confirm(msg)) return; 
+          this.operating=true;
+          const payload={ level, mine, category, title }; 
+          try {
+            const r = await fetch('/api/mines/delete',{ method:'DELETE', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+            const j = await r.json();
+            if(j&&j.success){ 
+              alert('删除成功！已移至回收站（软删除，status=0），可在回收站中还原或清空'); 
+              this.loadMinesTree();
+              // 删除后刷新session和文件夹树（虽然软删除保留权限，但目录已移至回收站）
+              if(level === 'title') {
+                try {
+                  const sr = await fetch('/api/auth/refresh', { method:'POST' });
+                  const sj = await sr.json();
+                  if(sj && sj.success && sj.user){
+                    this.user = sj.user;
+                    localStorage.setItem('sysUser', JSON.stringify(sj.user));
+                    console.log('[删除检查后session已刷新] 权限已更新');
+                    await this.loadFolders();
+                  }
+                } catch(e){ console.error('刷新session失败:', e); }
+              }
+            } else { 
+              alert('删除失败: '+(j&&j.error||'')); 
+            } 
+          } catch(e) {
+            alert('网络错误');
+          } finally {
+            this.operating=false;
+          }
+        },
+        async submitMineForm(){ 
+          if(!this.canManageMines()){ alert('无权限'); return; } 
+          const lvlNum=this.mineForm.level; 
+          const name=(this.mineForm.name||'').trim(); 
+          if(!name){ alert('名称不能为空'); return; } 
+          const levelStr = lvlNum===1?'mine':(lvlNum===2?'category':'title'); 
+          let mine='', category='', title=''; 
+          if(levelStr==='mine'){ mine=name; } 
+          else if(levelStr==='category'){ mine=this.mineForm.parent||''; category=name; } 
+          else { const parent=this.mineForm.parent||''; const parts=parent.split('::'); mine=parts[0]||''; category=parts[1]||''; title=name; } 
+          const payload={ level: levelStr, mine, category, title }; 
+          try {
+            const r = await fetch('/api/mines/create',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+            const j = await r.json();
+            if(j&&j.success){ 
+              alert('创建成功'); 
+              this.mineForm.name=''; 
+              this.loadMinesTree();
+              // 如果创建了新检查（第三级），刷新session以获取自动授予的权限
+              if(levelStr === 'title') {
+                try {
+                  const sr = await fetch('/api/auth/refresh', { method:'POST' });
+                  const sj = await sr.json();
+                  if(sj && sj.success && sj.user){
+                    this.user = sj.user;
+                    localStorage.setItem('sysUser', JSON.stringify(sj.user));
+                    console.log('[创建检查后session已刷新] 权限已更新');
+                    // 重新加载文件夹树以显示新创建的目录
+                    await this.loadFolders();
+                  }
+                } catch(e){ console.error('刷新session失败:', e); }
+              }
+            } else { 
+              alert('创建失败: '+(j&&j.error||'')); 
+            } 
+          } catch(e) {
+            alert('网络错误');
+          }
+        },
+        canRenameLevel(level){ if(!this.user) return false; const r=this.user.role; if(r==='admin'||r==='mine_admin') return true; if(r==='check_admin') return level===3; return false; },
+        canDeleteLevel(level){ return this.canRenameLevel(level); },
+        logout(){ localStorage.removeItem('sysUser'); location.href='/login'; },
+        formatSize(n){ if(!n && n!==0) return '-'; const u=['B','KB','MB','GB']; let i=0; while(n>1024&&i<u.length-1){n/=1024;i++} return `${n.toFixed(i?2:0)} ${u[i]}` },
+        formatDateValue(v){ 
+          if(!v && v!==0) return '-';
+          try{
+            let d;
+            if(typeof v==='number'){
+              d = v>1e12? new Date(v) : new Date(v*1000);
+            } else {
+              const s = String(v).replace(' ', 'T');
+              d = new Date(s);
+            }
+            if(isNaN(d.getTime())) return String(v);
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+          }catch(e){ return String(v); }
+        },
+        
+        formatApprovalDate(v){ 
+          if(!v) return '-';
+          try{
+            const s = String(v).replace(' ', 'T');
+            const d = new Date(s);
+            if(isNaN(d.getTime())) return String(v);
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+          }catch(e){ return String(v); }
+        },
+        
+        async loadFolders(){
+          try{ 
+            const resp=await fetch('/api/files/folders');
+            const j=await resp.json();
+            if(j&&j.success){ 
+              // 仅到第三级
+              this.folders=(j.folders||[]).map(x=>({ ...x, _open:false, _level:1, subfolders:(x.subfolders||[]).map(y=>({ ...y, _open:false, _level:2, subfolders:(y.subfolders||[]).map(z=>({ ...z, _open:false, _level:3 })) })) }));
+              // 推断路径分隔符（取第一个有path的节点）
+              const p=(this.folders[0]&&this.folders[0].path)||'';
+              this.pathSep = (p.indexOf('/')!==-1)? '/' : '\\';
+              // 计算全局基础路径前缀（各根目录的最长公共前缀）
+              this.globalBasePrefix = this.computeGlobalBasePrefix(this.folders.map(f=>f.path), this.pathSep) || '';
+              // 计算空文件夹标记并向父级传播
+              await this.markEmptyFlags();
+            }
+          } catch(e){ 
+            console.warn('加载文件夹失败', e);
+          }
+        },
+        async markEmptyFlags(){
+          // 获取当前目录下文件数量；用于判定叶子目录是否为空
+          const fetchFolderInfo = async (folderPath)=>{
+            if(!folderPath) return { files:0 };
+            try{
+              const resp = await fetch('/api/files/children?path='+encodeURIComponent(folderPath));
+              const j = await resp.json();
+              const items = (j && j.items) || [];
+              let files = 0;
+              for(const it of items){
+                if(it && it.type==='file') files++;
+              }
+              return { files };
+            }catch(e){ return { files:0 }; }
+          };
+          const walk = async (node)=>{
+            let fileCount = 0;
+
+            if(node && node.path){
+              const info = await fetchFolderInfo(node.path);
+              fileCount = info.files;
+            }
+
+            // 判断是否叶子（无子文件夹）
+            const subs = node && node.subfolders ? node.subfolders : [];
+            const isLeaf = (subs.length === 0);
+
+            // 自身是否为空叶子：是叶子节点 且 没有文件
+            node._empty = isLeaf && (fileCount === 0);
+
+            // 递归处理子文件夹，并仅根据“直接子目录”决定本节点是否标红
+            let anyChildRed = false;
+
+            for(const s of subs){ 
+              await walk(s); 
+              const isRed = s._empty || s._empty_desc; // 直接子目录红？
+              if(isRed){
+                anyChildRed = true;
+              }
+            }
+
+            // 非叶子目录：仅当“直接子目录”存在红时才标红
+            if(isLeaf){
+              node._empty_desc = false;
+            } else {
+              node._empty_desc = anyChildRed;
+            }
+          };
+          for(const r of (this.folders||[])){ await walk(r); }
+        },
+        // 标记右侧列表中的文件夹是否为空（用于标红）
+        async markFolderItemsEmpty(){
+          // 获取文件夹的文件数和子文件夹信息
+          const fetchFolderInfo = async (folderPath)=>{
+            if(!folderPath) return { files:0, subfolders:[] };
+            try{
+              const resp = await fetch('/api/files/children?path='+encodeURIComponent(folderPath));
+              const j = await resp.json();
+              const items = (j && j.items) || [];
+              let files = 0;
+              let subfolders = [];
+              for(const it of items){
+                if(it && it.type==='file') files++;
+                else if(it && it.type==='folder') subfolders.push(it);
+              }
+              return { files, subfolders };
+            }catch(e){ return { files:0, subfolders:[] }; }
+          };
+          
+          // 递归标记文件夹
+          const markItem = async (item) => {
+            const info = await fetchFolderInfo(item.path);
+            const isLeaf = info.subfolders.length === 0;
+            
+            // 叶子目录：无文件时标红
+            if(isLeaf){
+              item._empty = (info.files === 0);
+              item._empty_desc = false;
+              return;
+            }
+            
+            // 非叶子目录：检查所有直接子目录
+            item._empty = false;
+            let anyChildRed = false;
+            
+            for(const sub of info.subfolders){
+              await markItem(sub);
+              const isRed = sub._empty || sub._empty_desc;
+              if(isRed){
+                anyChildRed = true;
+              }
+            }
+            
+            item._empty_desc = anyChildRed;
+          };
+          
+          // 对每个文件夹项进行标记
+          for(const item of this.folderItems){
+            if(item && item.type === 'folder'){
+              await markItem(item);
+            }
+          }
+        },
+        toggle(node){
+          node._open=!node._open;
+          // 左侧任意层级点击均以该节点为根开始浏览
+          if(node && node.path){
+            this.loadChildren(node.path, true);
+          }
+        },
+        async loadChildren(path, setRoot=false){
+          try{
+            const resp = await fetch('/api/files/children?path='+encodeURIComponent(path));
+            const j = await resp.json();
+            if(j && j.success){
+              this.currentPath = path;
+              // 切换根前缀仅在左侧点击或尚未设置时进行
+              const sep = (path.indexOf('/')!==-1)? '/' : '\\';
+              this.pathSep = sep;
+              if(setRoot || !this.basePrefix){
+                this.basePrefix = path;
+              }
+              this.updateCrumbs();
+              if(j.kind==='folders'){
+                this.viewMode='folders';
+                this.allFolders = j.items||[];
+                this.folderItems = this.allFolders.slice();
+                // 标记右侧列表中的文件夹是否为空
+                await this.markFolderItemsEmpty();
+              } else {
+                this.viewMode='files';
+                this.allFiles = j.items||[];
+                this.files = this.allFiles.slice();
+                // 初始化可编辑审核日期输入值
+                for(const f of this.files){ f._audit_date = this.toDateInputValue(f.audit_date) || ''; }
+              }
+            }
+          } catch(e){
+            alert('加载失败');
+          }
+        },
+        // 计算最长公共前缀（到完整目录边界，不截断中间片段）
+        computeGlobalBasePrefix(paths, sep){
+          if(!Array.isArray(paths) || paths.length===0) return '';
+          const split = (s)=> String(s||'').split(/[\\\/]+/).filter(Boolean);
+          const segLists = paths.map(split);
+          const first = segLists[0];
+          let i = 0;
+          while(i < first.length){
+            const seg = first[i];
+            for(let k=1;k<segLists.length;k++){ if(segLists[k][i] !== seg){ return first.slice(0, i).join(sep); } }
+            i++;
+          }
+          return first.join(sep);
+        },
+        // 推断矿区根前缀（优先使用全局前缀；否则从路径中定位 Multidata_files）
+        inferRootPrefix(p, sep){
+          const s = String(p||'');
+          const segs = s.split(/[\\\/]+/).filter(Boolean);
+          const idx = segs.findIndex(x=>/multidata_files/i.test(x));
+          if(idx>=0){ return segs.slice(0, idx+1).join(sep); }
+          return this.globalBasePrefix || '';
+        },
+        // 显示相对路径：统一相对于矿区根目录（Multidata_files）
+        relativePath(p){
+          let s = String(p||'');
+          const base = this.globalBasePrefix || this.inferRootPrefix(s, this.pathSep) || '';
+          if(base && s.toLowerCase().startsWith(base.toLowerCase())){ s = s.slice(base.length); }
+          return s.replace(/^([\\\/])+/, '');
+        },
+        openFolder(d){ if(!d||!d.path) return; this.loadChildren(d.path, false); },
+        updateCrumbs(){
+          if(!this.currentPath) { this.crumbs=[]; return; }
+          let rel = this.currentPath;
+          if(this.basePrefix && rel.startsWith(this.basePrefix)){
+            rel = rel.slice(this.basePrefix.length);
+          }
+          rel = rel.replace(/^[\\\/]+/, '');
+          const parentSeg = this.basePrefix ? (this.basePrefix.split(/[\\\/]+/).filter(Boolean).pop() || null) : null;
+          const relSegs = rel ? rel.split(/[\\\/]+/) : [];
+          this.crumbs = parentSeg ? [parentSeg, ...relSegs] : relSegs;
+        },
+        navigateCrumb(idx){
+          // 第一个crumb为根（basePrefix的最后一段），避免重复拼接
+          const relSegs = this.crumbs.slice(1, idx+1);
+          const target = [this.basePrefix, ...relSegs].filter(Boolean).join(this.pathSep);
+          this.loadChildren(target);
+        },
+        async doSearch(){
+          let q=(this.search.q||'').trim();
+          
+          // 如果搜索关键词为空，清空检索恢复当前视图
+          if(!q){
+            if(this.currentPath){ this.loadChildren(this.currentPath); }
+            else { this.viewMode='folders'; }
+            return;
+          }
+          
+          try{
+            // 检索范围：如果在某个文件夹下，从当前文件夹开始；否则从基础路径开始
+            const scopeRaw = this.currentPath || this.basePrefix || '';
+            const scope = encodeURIComponent(scopeRaw);
+            const base = '/api/search/items?q='+encodeURIComponent(q);
+            const url = base + (scope ? ('&path='+scope) : '');
+            const resp = await fetch(url);
+            const j = await resp.json();
+            if(j && j.success){
+              this.searchResults = (j.results||[]);
+              this.viewMode = 'search';
+            } else {
+              alert('检索失败: '+(j&&j.error||''));
+            }
+          }catch(e){ alert('网络错误'); }
+        },
+        async refreshCurrent(){
+          // 刷新当前文件夹内容，并清空检索框
+          this.search.q='';
+          this.searchResults=[];
+          this.refreshPulse = true;
+          this.isLoading = true;
+          try{
+            if(this.currentPath){
+              await this.loadChildren(this.currentPath);
+            } else {
+              // 未选择具体目录时，刷新左侧树以供选择
+              await this.loadFolders();
+            }
+          } finally {
+            this.isLoading = false;
+            setTimeout(()=>{ this.refreshPulse=false; }, 240);
+          }
+        },
+        onSearchRowClick(r){
+          if(!r||!r.path) return;
+          if(r.type==='folder'){
+            // 从检索结果直接进入文件夹时，保留或推断根前缀以正确显示面包屑
+            const sep = (r.path.indexOf('/')!==-1)? '/' : '\\';
+            this.pathSep = sep;
+            if(!this.basePrefix){
+              const segs = r.path.split(/[\\\/]+/);
+              const parent = segs.slice(0, -1).join(sep);
+              this.basePrefix = parent;
+            }
+            this.loadChildren(r.path, false);
+          } else {
+            this.openPreview({ ...r, name:r.name, path:r.path, type:'file' });
+          }
+        },
+        // 当前目录按日期筛选（手动输入，支持年/月/日任意组合）
+        filterByDate(){
+          const y = (this.filters.year||'').trim();
+          const m = (this.filters.month||'').trim();
+          const d = (this.filters.day||'').trim();
+          if(!y && !m && !d){ alert('请输入年/月/日中的至少一项'); return; }
+          const num = (s)=>{ const n=parseInt(s,10); return isNaN(n)? null : n; };
+          const yv = y? num(y) : null;
+          const mv = m? num(m) : null;
+          const dv = d? num(d) : null;
+          const getYMD = (val)=>{
+            if(!val && val!==0) return null;
+            let dt;
+            if(typeof val==='number'){
+              dt = val>1e12? new Date(val) : new Date(val*1000);
+            } else {
+              const s = String(val).replace(' ', 'T');
+              dt = new Date(s);
+            }
+            if(isNaN(dt.getTime())) return null;
+            return { y: dt.getFullYear(), m: dt.getMonth()+1, d: dt.getDate() };
+          };
+          const match = (val)=>{
+            const t = getYMD(val); if(!t) return false;
+            if(yv!==null && t.y!==yv) return false;
+            if(mv!==null && t.m!==mv) return false;
+            if(dv!==null && t.d!==dv) return false;
+            return true;
+          };
+          if(this.viewMode==='files'){
+            this.files = (this.allFiles||[]).filter(f=> match(f.uploaded_at) || match(f.audit_date));
+          } else if(this.viewMode==='folders'){
+            this.folderItems = (this.allFolders||[]).filter(d0=> match(d0.created_at));
+          } else if(this.viewMode==='search'){
+            this.searchResults = (this.searchResults||[]).filter(r=> r.type==='folder' ? match(r.uploaded_at||r.created_at||r.mtime) : (match(r.uploaded_at||r.mtime) || match(r.audit_date)) );
+          }
+        },
+        clearDirDateFilter(){
+          this.filters.year=''; this.filters.month=''; this.filters.day='';
+          if(this.viewMode==='files'){
+            this.files = (this.allFiles||[]).slice();
+          } else if(this.viewMode==='folders'){
+            this.folderItems = (this.allFolders||[]).slice();
+          } else if(this.viewMode==='search'){
+            this.searchResults = (this.searchResults||[]).slice();
+          }
+        },
+        chooseUpload(){
+          if(!this.currentPath){ alert('请先从左侧选择一个目录'); return; }
+          const input=this.$refs.fileInput; if(input) input.value=''; if(input && input.click) input.click();
+        },
+        promptCreateFolder(){
+          if(!this.currentPath){ alert('请先从左侧选择一个目录'); return; }
+          const name = prompt('输入新文件夹名称');
+          if(!name) return;
+          this.createFolder(name);
+        },
+        async createFolder(name){
+          try{
+            const resp = await fetch('/api/files/create-folder',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ parent: this.currentPath, name }) });
+            const j = await resp.json();
+            if(j && j.success){
+              alert('创建成功');
+              this.loadChildren(this.currentPath);
+            } else {
+              alert('创建失败: '+(j&&j.error||''));
+            }
+          }catch(e){ alert('网络错误'); }
+        },
+        async onFileChosen(ev){
+          // 支持批量上传
+          const files = ev && ev.target && ev.target.files;
+          if(!files || files.length === 0) return;
+          // 文件类型校验（与检查归档一致）
+          const allowedExts = ['.jpg', '.jpeg', '.png', '.pdf', '.doc', '.docx', '.xls', '.xlsx'];
+          const validFiles = [];
+          const invalidFiles = [];
+          for(const f of files){
+            const ext = (f.name || '').toLowerCase().match(/\.[^.]+$/);
+            if(ext && allowedExts.includes(ext[0])){
+              validFiles.push(f);
+            } else {
+              invalidFiles.push(f.name);
+            }
+          }
+          if(invalidFiles.length > 0){
+            alert('以下文件类型不支持上传：\n' + invalidFiles.join('\n') + '\n\n支持的格式：图片(jpg/png)、PDF、Word(doc/docx)、Excel(xls/xlsx)');
+            if(validFiles.length === 0) return;
+          }
+          this.uploadFiles(validFiles);
+        },
+        toDateInputValue(v){
+          if(!v && v!==0) return '';
+          try{
+            let d;
+            if(typeof v==='number'){
+              d = v>1e12? new Date(v) : new Date(v*1000);
+            } else {
+              const s = String(v).replace(' ', 'T');
+              d = new Date(s);
+            }
+            if(isNaN(d.getTime())) return '';
+            const y=d.getFullYear(); const m=String(d.getMonth()+1).padStart(2,'0'); const day=String(d.getDate()).padStart(2,'0');
+            return `${y}-${m}-${day}`;
+          }catch(e){ return ''; }
+        },
+        async saveAuditDate(f){
+          if(!f||!f.path) return;
+          try{
+            const resp = await fetch('/api/files/update-audit',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ path: f.path, audit_date: f._audit_date||null }) });
+            const j = await resp.json();
+            if(j && j.success){ f.audit_date = f._audit_date; }
+            else { alert('保存失败: '+(j&&j.error||'')); }
+          }catch(e){ alert('网络错误'); }
+        },
+        sanitizeName(name){ return String(name||'').replace(/[\\/*?:"<>|]/g,''); },
+        async checkConflicts(parentPath, files){
+          const names = new Set();
+          try{
+            const resp = await fetch('/api/files/children?path='+encodeURIComponent(parentPath));
+            const j = await resp.json();
+            if(j && j.success){
+              // 收集所有文件名（不依赖type字段，通过判断是否有扩展名来区分文件和文件夹）
+              const items = j.items || [];
+              for(const it of items){
+                const name = String(it.name || '');
+                // 有扩展名的视为文件，或者type明确为file
+                if(it.type === 'file' || /\.[^.]+$/.test(name)){
+                  names.add(name);
+                }
+              }
+            }
+          }catch(e){ console.error('冲突检查失败:', e); }
+          const conflicts = [];
+          for(const f of files){
+            const n = this.sanitizeName(f.name || f.filename || '');
+            if(names.has(n)) conflicts.push(n);
+          }
+          return conflicts;
+        },
+        async confirmConflict(action){
+          this.showConflict=false;
+          const files=this.pendingFiles.slice(); const parent=this.conflictParent;
+          await this.doUpload(parent, files, action);
+          this.pendingFiles=[]; this.conflictNames=[]; this.conflictParent='';
+        },
+        async doUpload(parentPath, files, action){
+          if(!files || files.length===0) return;
+          try{
+            for(const f of files){
+              const fd = new FormData();
+              fd.append('path', parentPath||'');
+              fd.append('file', f);
+              if(action){ fd.append('conflict', action); }
+              const resp = await fetch('/api/files/upload',{ method:'POST', body: fd });
+              const j = await resp.json();
+              if(!(j && j.success)){ alert('上传失败: '+(j&&j.error||'')); return; }
+            }
+            alert('上传完成');
+            if(parentPath===this.currentPath){ this.loadChildren(this.currentPath); }
+          }catch(e){ alert('网络错误'); }
+        },
+        async uploadFiles(files){
+          if(!files || files.length===0) return;
+          if(!this.currentPath){ alert('请先选择目标目录'); return; }
+          try{
+            const conflicts = await this.checkConflicts(this.currentPath, files);
+            if(conflicts && conflicts.length){
+              this.showConflict=true; this.conflictNames=conflicts; this.conflictParent=this.currentPath; this.pendingFiles=files.slice();
+            } else {
+              await this.doUpload(this.currentPath, files, 'continue');
+            }
+          }catch(e){ alert('网络错误'); }
+        },
+        async uploadFilesTo(parentPath, files){
+          if(!files || files.length===0) return;
+          if(!parentPath){ alert('目标目录无效'); return; }
+          try{
+            const conflicts = await this.checkConflicts(parentPath, files);
+            if(conflicts && conflicts.length){
+              this.showConflict=true; this.conflictNames=conflicts; this.conflictParent=parentPath; this.pendingFiles=files.slice();
+            } else {
+              await this.doUpload(parentPath, files, 'continue');
+            }
+          }catch(e){ alert('网络错误'); }
+        },
+        onDragEnter(e){ this.dragDepth++; this.dropActive=true; },
+        onDragOver(e){ this.dropActive=true; },
+        onDragLeave(){ if(this.dragDepth>0) this.dragDepth--; if(this.dragDepth<=0){ this.dropActive=false; } },
+        onDropFiles(e){
+          this.dragDepth=0;
+          this.dropActive=false;
+          try{
+            const dt = e.dataTransfer;
+            let files = [];
+            if(dt && dt.items && dt.items.length){
+              for(const item of dt.items){ if(item.kind==='file'){ const f=item.getAsFile(); if(f) files.push(f); } }
+            } else if(dt && dt.files){
+              files = Array.from(dt.files);
+            }
+            if(files.length>0){ this.uploadFiles(files); }
+          }catch(err){ console.warn('拖拽上传失败', err); }
+        },
+        onDragOverFolder(d){ if(!d || d.type!=='folder') return; d._drag=true; },
+        onDragLeaveFolder(d){ if(!d) return; d._drag=false; },
+        onDropFilesToFolder(e, d){
+          if(!d || d.type!=='folder') return;
+          d._drag=false;
+          try{
+            const dt = e.dataTransfer;
+            let files = [];
+            if(dt && dt.items && dt.items.length){
+              for(const item of dt.items){ if(item.kind==='file'){ const f=item.getAsFile(); if(f) files.push(f); } }
+            } else if(dt && dt.files){
+              files = Array.from(dt.files);
+            }
+            if(files.length>0){ this.uploadFilesTo(d.path, files); }
+          }catch(err){ console.warn('拖拽到文件夹失败', err); }
+        },
+        download(f){ 
+          if(!f||!f.path) return;
+          const url='/api/files/download?path='+encodeURIComponent(f.path);
+          window.open(url,'_blank');
+        },
+        toggleMultiSelect(){ this.multiSelect=!this.multiSelect; if(!this.multiSelect){ this.selected=[]; } },
+        toggleSelectAll(){
+          let items = [];
+          if(this.viewMode==='files'){ items = this.files.slice(); }
+          else if(this.viewMode==='folders'){ items = this.folderItems.slice(); }
+          const total = items.filter(x=>x && x.path).length;
+          if(this.selected.length===total){ this.selected=[]; }
+          else { this.selected = items.filter(x=>x&&x.path).map(x=>x.path); }
+        },
+        isSelected(path){ if(!path) return false; return this.selected.includes(path); },
+        toggleSelect(item){ const p=item&&item.path; if(!p) return; const i=this.selected.indexOf(p); if(i===-1){ this.selected.push(p); } else { this.selected.splice(i,1); } },
+        onRowClick(item){ if(this.multiSelect){ this.toggleSelect(item); return; } if(item&&item.type==='folder'){ this.openFolder(item); } else { this.openPreview(item); } },
+        canBatchOperate(){ return !!this.user; },
+        promptDelete(){
+          if(!this.canBatchOperate()){ alert('无权限进行删除'); return; }
+          // 进入多选模式，引导用户勾选并使用“删除已选”
+          if(!this.multiSelect){ this.multiSelect = true; }
+          alert('请勾选需要删除的项目后，点击“删除已选”。');
+        },
+        async deleteSelected(){ 
+          if(this.selected.length<=0) return;
+          // 预览风险统计
+          try{
+            const respPrev = await fetch('/api/files/delete-preview', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ paths: this.selected.slice() }) });
+            const jp = await respPrev.json();
+            if(!(jp && jp.success)){
+              if(!confirm('确认递归删除已选项目（包含所有子文件与文件夹）？')) return;
+            } else {
+              const s = jp.summary || { total_files:0, total_dirs:0 };
+              const names = this.selected.map(p=>{ const segs = String(p||'').split(/[\\\/]+/); return segs.pop() || p; });
+              const msg = `将递归删除 ${this.selected.length} 项\n包含 ${s.total_dirs} 个文件夹、${s.total_files} 个文件\n目标：\n- ` + names.join('\n- ');
+              if(!confirm(msg)) return;
+            }
+          }catch(e){ if(!confirm('确认递归删除已选项目（包含所有子文件与文件夹）？')) return; }
+          const failures=[];
+          for(const p of this.selected.slice()){
+            try{
+              const resp=await fetch('/api/files/delete',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ path: p }) });
+              const j=await resp.json();
+              if(!j||!j.success){ failures.push(p+': '+(j&&j.error||'失败')); }
+            }catch(e){ failures.push(p+': 网络错误'); }
+          }
+          if(failures.length){ alert('部分删除失败:\n'+failures.join('\n')); }
+          this.selected=[];
+          this.multiSelect=false;
+          if(this.currentPath){ this.loadChildren(this.currentPath); }
+        },
+        downloadSelected(){ 
+          if(this.selected.length<=0) return; 
+          const q=this.selected.map(p=>'path='+encodeURIComponent(p)).join('&');
+          const url='/api/files/download-batch?'+q;
+          window.open(url,'_blank');
+          this.selected=[];
+          this.multiSelect=false;
+        },
+        // 批量操作弹窗已移除，上述方法不再需要
+        async openPreview(f){
+          if(!f||!f.path) return;
+          this.previewFile = f;
+          const name = (f.name||'').toLowerCase();
+          const ext = name.split('.').pop();
+          if(['png','jpg','jpeg','gif','webp','bmp'].includes(ext)){
+            this.previewType = 'image';
+          } else if(ext==='pdf'){
+            this.previewType = 'pdf';
+          } else {
+            this.previewType = 'other';
+          }
+          this.previewUrl = '/api/files/raw?path='+encodeURIComponent(f.path);
+          this.showPreview = true;
+          
+          // 加载审批信息
+          this.approvalInfo = null;
+          try {
+            const res = await fetch('/api/file-approvals/info?path=' + encodeURIComponent(f.path));
+            const data = await res.json();
+            if(data.success) {
+              this.approvalInfo = data;
+            }
+          } catch(e) {
+            console.error('加载审批信息失败:', e);
+          }
+        },
+        async exportApprovalPDF(){
+          if(!this.previewFile || !this.previewFile.path) return;
+          try {
+            const url = '/api/file-approvals/export-pdf?path=' + encodeURIComponent(this.previewFile.path);
+            // 创建一个隐藏的 a 标签来下载
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = '审批信息.pdf';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          } catch(e) {
+            console.error('导出PDF失败:', e);
+            alert('导出PDF失败: ' + e.message);
+          }
+        },
+        closePreview(){ this.showPreview=false; this.previewFile=null; this.previewUrl=''; this.previewType=''; this.approvalInfo=null; },
+        canOperate(f){
+          if(!this.user) return false;
+          const permissions = this.user.permissions || [];
+          // 检查是否有重命名或删除权限
+          return permissions.includes('rename_folder') || permissions.includes('delete_file') || permissions.includes('modify_audit_date');
+        },
+        async deleteItem(f){
+          if(!f||!f.path) return;
+          // 单项风险提示（若为文件夹则统计）
+          try{
+            const respPrev = await fetch('/api/files/delete-preview', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ paths: [f.path] }) });
+            const jp = await respPrev.json();
+            if(jp && jp.success){
+              const s = jp.summary || { total_files:0, total_dirs:0 };
+              const msg = `将移至回收站：${f.name||''}\n包含 ${s.total_dirs} 个文件夹、${s.total_files} 个文件\n\n可在回收站中还原`;
+              if(!confirm(msg)) return;
+            } else {
+              if(!confirm('确认删除该项到回收站？\n（若为文件夹将递归删除，可在回收站还原）')) return;
+            }
+          }catch(e){ if(!confirm('确认删除该项到回收站？\n（若为文件夹将递归删除，可在回收站还原）')) return; }
+          try{
+            const resp=await fetch('/api/files/delete',{
+              method:'POST',
+              headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({ path: f.path })
+            });
+            const j=await resp.json();
+            if(j&&j.success){
+              alert('已移入回收站');
+              this.closePreview();
+              if(this.currentPath){ this.loadChildren(this.currentPath); }
+            } else {
+              alert('删除失败: '+(j&&j.error||''));
+            }
+          } catch(e){
+            alert('网络错误');
+          }
+        },
+        async renamePrompt(f){
+          const newName=prompt('输入新名称', f.name||'');
+          if(!newName) return;
+          try{
+            const resp=await fetch('/api/files/rename',{
+              method:'POST',
+              headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({ path: f.path, new_name: newName })
+            });
+            const j=await resp.json();
+            if(j&&j.success){
+              alert('重命名成功');
+              this.closePreview();
+              if(this.currentPath){ this.loadChildren(this.currentPath); }
+            } else {
+              alert('重命名失败: '+(j&&j.error||''));
+            }
+          } catch(e){
+            alert('网络错误');
+          }
+        }
+      },
+      computed: {
+        parentOptions(){ const opts=[]; const lvl=this.mineForm.level; if(lvl===2){ for(const m of (this.minesTree||[])){ opts.push({ label:m.name, value:m.name }); } } else if(lvl===3){ for(const m of (this.minesTree||[])){ for(const c of (m.categories||[])){ opts.push({ label:`${m.name} > ${c.name}`, value:`${m.name}::${c.name}` }); } } } return opts; }
+      }
+    }).mount('#app');
+  </script>
+ </body>
+ </html>

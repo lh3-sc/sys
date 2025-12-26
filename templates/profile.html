@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>个人中心 - 基于多模态信息交互的煤矿文档资料智能管理系统</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <script src="/static/vue.global.prod.js"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="/static/session-refresh.js"></script>
+  <link rel="stylesheet" href="/static/base.css" />
+  <link rel="stylesheet" href="/static/profile.css" />
+</head>
+<body>
+  <div class="layout" id="app">
+    {% include '_layout_header_nav.html' %}
+    <main class="content">
+      {% raw %}
+        
+        <!-- 基本信息 -->
+        <div class="section-card">
+          <h2 class="section-title"><i class="fas fa-user"></i> 基本信息</h2>
+          <div class="info-grid">
+            <div class="info-card">
+              <div class="info-label">用户名</div>
+              <div class="info-value" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+                <span style="color:#2563eb; font-size:20px;">{{ user?.username || '-' }}</span>
+                <div style="display:flex; gap:8px;">
+                  <button class="btn btn-secondary" @click="showEditUsername = true" style="padding:6px 14px; font-size:15px;">
+                    <i class="fas fa-edit"></i> 修改
+                  </button>
+                  <button class="btn btn-secondary" @click="showChangePassword = true" style="padding:6px 14px; font-size:15px;">
+                    <i class="fas fa-key"></i> 改密码
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="info-card">
+              <div class="info-label">角色</div>
+              <div class="info-value" style="color:#7c3aed;">
+                <i class="fas fa-user-shield" style="margin-right:6px;"></i>{{ roleLabel(user?.role) }}
+              </div>
+            </div>
+            <div class="info-card">
+              <div class="info-label">所属矿区</div>
+              <div class="info-value">
+                <template v-if="userMines.length > 0">
+                  <span v-for="(mine, idx) in userMines" :key="mine" style="display:inline-block; margin-right:10px; margin-bottom:6px;">
+                    <i class="fas fa-mountain" style="color:#0d9488; margin-right:4px;"></i>
+                    <span style="color:#0d9488; font-weight:700;">{{ mine }}</span>
+                    <template v-if="idx < userMines.length - 1">,</template>
+                  </span>
+                </template>
+                <span v-else style="color:#9ca3af;">未分配</span>
+              </div>
+            </div>
+            <div class="info-card">
+              <div class="info-label">注册时间</div>
+              <div class="info-value" style="color:#ea580c;">
+                <i class="fas fa-clock" style="margin-right:6px;"></i>{{ formatDate(createdAt) }}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 账户安全部分已移除，合并到用户名卡片中 -->
+
+  <!-- 电子签名（系统管理员不显示） -->
+  <div class="section-card" v-if="user?.role !== 'admin'">
+          <h2 class="section-title"><i class="fas fa-signature"></i> 电子签名管理</h2>
+          
+          <div class="signature-preview" 
+               :class="{'drag-over': isDragOver}"
+               @click="chooseFile"
+               @dragover.prevent="onDragOver"
+               @dragleave.prevent="onDragLeave"
+               @drop.prevent="onDrop">
+            <img v-if="signatureUrl" :src="signatureUrl" alt="电子签名" />
+            <div v-else class="signature-placeholder">
+              <i class="fas fa-pen-nib" style="font-size:36px; margin-bottom:12px; display:block;"></i>
+              点击或拖拽图片到此处上传电子签名
+            </div>
+          </div>
+
+          <div class="signature-actions">
+            <button class="btn btn-primary" @click="startDraw" v-if="!drawMode">
+              <i class="fas fa-paint-brush"></i> 手绘签名
+            </button>
+            <button class="btn btn-primary" @click="chooseFile">
+              <i class="fas fa-upload"></i> 上传图片
+            </button>
+            <input ref="fileInput" type="file" accept="image/*" @change="handleFileUpload" />
+            <button class="btn btn-danger" @click="clearSignature" v-if="signatureUrl">
+              <i class="fas fa-trash"></i> 清除签名
+            </button>
+          </div>
+
+          <!-- 手绘画布 -->
+          <div v-if="drawMode" class="signature-section">
+            <div class="canvas-toolbar">
+              <label style="display:flex; align-items:center; gap:8px;">
+                <span>笔刷颜色:</span>
+                <input type="color" v-model="penColor" style="width:40px; height:30px; cursor:pointer;" />
+              </label>
+              <label style="display:flex; align-items:center; gap:8px;">
+                <span>笔刷粗细:</span>
+                <input type="range" v-model.number="penWidth" min="1" max="10" style="width:120px;" />
+                <span>{{ penWidth }}px</span>
+              </label>
+              <button class="btn btn-secondary" @click="clearCanvas">
+                <i class="fas fa-eraser"></i> 清空画布
+              </button>
+            </div>
+            <div class="canvas-container">
+              <canvas ref="signCanvas" width="400" height="150" @mousedown="startDrawing" @mousemove="draw" @mouseup="stopDrawing" @mouseleave="stopDrawing"></canvas>
+            </div>
+            <div style="display:flex; gap:12px; margin-top:16px;">
+              <button class="btn btn-primary" @click="saveDrawing">
+                <i class="fas fa-save"></i> 保存签名
+              </button>
+              <button class="btn btn-secondary" @click="cancelDraw">
+                <i class="fas fa-times"></i> 取消
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 检查项目 -->
+        <div class="section-card">
+          <h2 class="section-title"><i class="fas fa-list-check"></i> 检查项目</h2>
+          <div v-if="checks.length > 0" class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>矿区</th>
+                  <th>类别</th>
+                  <th>检查名称</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="c in checks" :key="`${c.mine_name}_${c.category}_${c.check_name}`">
+                  <td><span class="badge badge-blue">{{ c.mine_name }}</span></td>
+                  <td><span class="badge badge-purple">{{ c.category }}</span></td>
+                  <td><span class="badge badge-green">{{ c.check_name }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="empty-state">
+            <div class="empty-icon"><i class="fas fa-list-check"></i></div>
+            <p>暂未分配检查项目</p>
+          </div>
+        </div>
+
+        <!-- 我的权限 -->
+        <div class="section-card">
+          <h2 class="section-title"><i class="fas fa-shield-halved"></i> 我的权限</h2>
+          <div v-if="permissions.length > 0" class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:20%;">权限名称</th>
+                  <th style="width:20%;">权限标识</th>
+                  <th style="width:15%;">分类</th>
+                  <th style="width:45%;">说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in permissions" :key="p.name">
+                  <td><strong style="color:#1f2937;">{{ p.display_name }}</strong></td>
+                  <td><code style="background:#f3f4f6; padding:6px 12px; border-radius:6px; font-size:20px; font-weight:600; color:#4338ca;">{{ p.name }}</code></td>
+                  <td><span class="badge badge-gray">{{ p.category }}</span></td>
+                  <td style="color:#6b7280; line-height:1.6;">{{ p.description }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="empty-state">
+            <div class="empty-icon"><i class="fas fa-shield-halved"></i></div>
+            <p>暂无权限信息</p>
+          </div>
+        </div>
+
+        <!-- 修改用户名模态框 -->
+        <div v-if="showEditUsername" class="modal-backdrop" @click.self="showEditUsername = false">
+          <div class="modal-panel">
+            <div class="modal-header">
+              <h3 class="modal-title"><i class="fas fa-user-edit"></i> 修改用户名</h3>
+              <button class="modal-close" @click="showEditUsername = false">&times;</button>
+            </div>
+            <div class="modal-body">
+              <div class="form-group">
+                <label class="form-label">当前用户名</label>
+                <input type="text" class="form-input" :value="user?.username" disabled />
+              </div>
+              <div class="form-group">
+                <label class="form-label">新用户名</label>
+                <input type="text" class="form-input" v-model="newUsername" placeholder="请输入新用户名" />
+                <div class="form-help">用户名长度为3-20个字符，只能包含字母、数字、下划线</div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-secondary" @click="showEditUsername = false">取消</button>
+              <button class="btn btn-primary" @click="submitUsername" :disabled="!newUsername || newUsername === user?.username">确认修改</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 修改密码模态框 -->
+        <div v-if="showChangePassword" class="modal-backdrop" @click.self="showChangePassword = false">
+          <div class="modal-panel">
+            <div class="modal-header">
+              <h3 class="modal-title"><i class="fas fa-key"></i> 修改密码</h3>
+              <button class="modal-close" @click="showChangePassword = false">&times;</button>
+            </div>
+            <div class="modal-body">
+              <div class="form-group">
+                <label class="form-label">当前密码</label>
+                <input type="password" class="form-input" v-model="passwordForm.oldPassword" placeholder="请输入当前密码" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">新密码</label>
+                <input type="password" class="form-input" v-model="passwordForm.newPassword" placeholder="请输入新密码" />
+                <div class="form-help">密码长度至少6个字符</div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">确认新密码</label>
+                <input type="password" class="form-input" v-model="passwordForm.confirmPassword" placeholder="请再次输入新密码" />
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-secondary" @click="closePasswordModal">取消</button>
+              <button class="btn btn-primary" @click="submitPassword" :disabled="!canSubmitPassword">确认修改</button>
+            </div>
+          </div>
+        </div>
+
+        {% endraw %}
+    </main>
+  </div>
+
+  <script>
+    const { createApp } = Vue || window.Vue || {};
+    createApp({
+      data() {
+        return {
+          user: JSON.parse(localStorage.getItem('sysUser') || 'null'),
+          userMines: [],
+          checks: [],
+          permissions: [],
+          signatureUrl: '',
+          createdAt: null,
+          drawMode: false,
+          isDrawing: false,
+          isDragOver: false,
+          penColor: '#000000',
+          penWidth: 3,
+          ctx: null,
+          showEditUsername: false,
+          newUsername: '',
+          showChangePassword: false,
+          passwordForm: {
+            oldPassword: '',
+            newPassword: '',
+            confirmPassword: ''
+          }
+        };
+      },
+      computed: {
+        canSubmitPassword() {
+          return this.passwordForm.oldPassword && 
+                 this.passwordForm.newPassword && 
+                 this.passwordForm.newPassword.length >= 6 &&
+                 this.passwordForm.newPassword === this.passwordForm.confirmPassword;
+        }
+      },
+      mounted() {
+        this.loadProfileData();
+      },
+      methods: {
+        roleLabel(r) {
+          const map = { admin:'系统管理员', mine_admin:'矿区管理员', check_admin:'检查管理员', uploader:'普通上传员' };
+          return map[r] || r || '-';
+        },
+        formatDate(v) {
+          if(!v) return '-';
+          try {
+            const d = typeof v === 'number' ? (v > 1e12 ? new Date(v) : new Date(v*1000)) : new Date(String(v).replace(' ','T'));
+            if(isNaN(d.getTime())) return '-';
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+          } catch(e) { return '-'; }
+        },
+        async loadProfileData() {
+          try {
+            const r = await fetch('/api/profile');
+            const j = await r.json();
+            if(j && j.success) {
+              this.userMines = j.data.user_mines || [];
+              this.checks = j.data.checks || [];
+              this.permissions = j.data.permissions || [];
+              this.signatureUrl = j.data.signature_url || '';
+              this.createdAt = j.data.created_at || null;
+            }
+          } catch(e) {
+            console.error('加载个人信息失败:', e);
+          }
+        },
+        startDraw() {
+          this.drawMode = true;
+          this.$nextTick(() => {
+            const canvas = this.$refs.signCanvas;
+            if(canvas) {
+              this.ctx = canvas.getContext('2d');
+              this.ctx.fillStyle = '#ffffff';
+              this.ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+          });
+        },
+        cancelDraw() {
+          this.drawMode = false;
+          this.isDrawing = false;
+        },
+        startDrawing(e) {
+          this.isDrawing = true;
+          const canvas = this.$refs.signCanvas;
+          const rect = canvas.getBoundingClientRect();
+          // 考虑画布的实际显示尺寸与内部尺寸的比例
+          const scaleX = canvas.width / rect.width;
+          const scaleY = canvas.height / rect.height;
+          const x = (e.clientX - rect.left) * scaleX;
+          const y = (e.clientY - rect.top) * scaleY;
+          this.ctx.beginPath();
+          this.ctx.moveTo(x, y);
+        },
+        draw(e) {
+          if(!this.isDrawing) return;
+          const canvas = this.$refs.signCanvas;
+          const rect = canvas.getBoundingClientRect();
+          // 考虑画布的实际显示尺寸与内部尺寸的比例
+          const scaleX = canvas.width / rect.width;
+          const scaleY = canvas.height / rect.height;
+          const x = (e.clientX - rect.left) * scaleX;
+          const y = (e.clientY - rect.top) * scaleY;
+          this.ctx.strokeStyle = this.penColor;
+          this.ctx.lineWidth = this.penWidth;
+          this.ctx.lineCap = 'round';
+          this.ctx.lineTo(x, y);
+          this.ctx.stroke();
+        },
+        stopDrawing() {
+          this.isDrawing = false;
+        },
+        clearCanvas() {
+          const canvas = this.$refs.signCanvas;
+          if(canvas && this.ctx) {
+            this.ctx.fillStyle = '#ffffff';
+            this.ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }
+        },
+        async saveDrawing() {
+          const canvas = this.$refs.signCanvas;
+          if(!canvas) return;
+          try {
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+            const fd = new FormData();
+            fd.append('signature', blob, 'signature.png');
+            const r = await fetch('/api/profile/signature', { method:'POST', body:fd });
+            const j = await r.json();
+            if(j && j.success) {
+              alert('签名保存成功');
+              this.signatureUrl = j.signature_url;
+              this.drawMode = false;
+            } else {
+              alert('保存失败: '+(j.error||''));
+            }
+          } catch(e) {
+            alert('保存失败');
+            console.error(e);
+          }
+        },
+        chooseFile() {
+          this.$refs.fileInput.click();
+        },
+        onDragOver(e) {
+          this.isDragOver = true;
+        },
+        onDragLeave(e) {
+          this.isDragOver = false;
+        },
+        onDrop(e) {
+          this.isDragOver = false;
+          const files = e.dataTransfer.files;
+          if(files && files.length > 0) {
+            this.uploadFile(files[0]);
+          }
+        },
+        async uploadFile(file) {
+          // 验证文件类型
+          const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'];
+          if(!allowedTypes.includes(file.type)) {
+            alert('不支持的文件格式，仅支持: png, jpg, jpeg, gif, webp');
+            return;
+          }
+          try {
+            const fd = new FormData();
+            fd.append('signature', file);
+            const r = await fetch('/api/profile/signature', { method:'POST', body:fd });
+            const j = await r.json();
+            if(j && j.success) {
+              alert('签名上传成功');
+              this.signatureUrl = j.signature_url;
+            } else {
+              alert('上传失败: '+(j.error||''));
+            }
+          } catch(e) {
+            alert('上传失败');
+            console.error(e);
+          }
+        },
+        async handleFileUpload(e) {
+          const file = e.target.files[0];
+          if(!file) return;
+          this.uploadFile(file);
+        },
+        async clearSignature() {
+          if(!confirm('确认清除电子签名吗？')) return;
+          try {
+            const r = await fetch('/api/profile/signature', { method:'DELETE' });
+            const j = await r.json();
+            if(j && j.success) {
+              alert('签名已清除');
+              this.signatureUrl = '';
+            } else {
+              alert('清除失败: '+(j.error||''));
+            }
+          } catch(e) {
+            alert('清除失败');
+            console.error(e);
+          }
+        },
+        async submitUsername() {
+          const newUsername = (this.newUsername || '').trim();
+          if(!newUsername) {
+            alert('用户名不能为空');
+            return;
+          }
+          if(!/^[a-zA-Z0-9_]{3,20}$/.test(newUsername)) {
+            alert('用户名格式不正确，长度为3-20个字符，只能包含字母、数字、下划线');
+            return;
+          }
+          try {
+            const r = await fetch('/api/profile/username', {
+              method: 'PUT',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({ username: newUsername })
+            });
+            const j = await r.json();
+            if(j && j.success) {
+              alert('用户名修改成功，请重新登录');
+              localStorage.removeItem('sysUser');
+              location.href = '/login';
+            } else {
+              alert('修改失败: ' + (j.error || ''));
+            }
+          } catch(e) {
+            alert('修改失败');
+            console.error(e);
+          }
+        },
+        closePasswordModal() {
+          this.showChangePassword = false;
+          this.passwordForm = {
+            oldPassword: '',
+            newPassword: '',
+            confirmPassword: ''
+          };
+        },
+        async submitPassword() {
+          if(!this.canSubmitPassword) return;
+          try {
+            const r = await fetch('/api/profile/password', {
+              method: 'PUT',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                old_password: this.passwordForm.oldPassword,
+                new_password: this.passwordForm.newPassword
+              })
+            });
+            const j = await r.json();
+            if(j && j.success) {
+              alert('密码修改成功，请重新登录');
+              localStorage.removeItem('sysUser');
+              location.href = '/login';
+            } else {
+              alert('修改失败: ' + (j.error || ''));
+            }
+          } catch(e) {
+            alert('修改失败');
+            console.error(e);
+          }
+        }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
